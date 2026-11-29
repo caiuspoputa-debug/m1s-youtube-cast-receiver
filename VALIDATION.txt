@@ -1,3 +1,26 @@
+1.0.38 validation
+
+- Tablet YTM and MP Cezara reproduced missing artwork and a zero-length
+  cursor although 1.0.37 sent a valid current position, duration and video ID.
+  On the temporary PC receiver, the tablet also sent a valid seek command.
+- The library now announces the actual current playlist and replies to
+  getPlaylist on an authorized session. A progress tick sends OnStateChange
+  only and continues while next-item navigation is pending. Reference:
+  https://github.com/aykevl/plaincast/blob/master/apps/youtube/youtube.go
+- With the 1.0.38 protocol patch on the temporary PC receiver and a four-second
+  simulated source start, the physical tablet showed artwork and advanced
+  from 3:18 to 3:26 with a 3:53 duration. The receiver logged an incoming
+  seekTo at 184 seconds. The temporary receiver did not output audio to HA.
+- The old signal-termination path failed the regression: it reported EOF.
+  The new path retries the same track using accepted PCM bytes even when the
+  FIFO was already drained. Normal natural append still preserved all
+  407680 fixture bytes, including the partial final PCM block.
+- All 28 test scripts passed, covering seeking, queue/Next/autoplay,
+  continuous PCM and full natural tail, fine volume and mute, IPv4 discovery
+  and ACK. Syntax checks passed for all 52 project JavaScript modules.
+- A complete Home Assistant image build and the audible finish and seek
+  latency on MP Cezara and MP Group remain physical acceptance checks.
+
 1.0.37 validation
 
 - Prepared from the 1.0.36 release archive. A tablet connected to MP Cezara

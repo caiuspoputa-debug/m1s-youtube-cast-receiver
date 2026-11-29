@@ -85,10 +85,25 @@ for (const theme of ['cl', 'm']) {
   assert.equal(requestedState?.payload.duration, 100, 'on-demand recovery must send timeline state too');
   assert.equal(requestedState?.payload.currentTime, requested.payload.currentTime);
   assert.equal(session.sent.find(message => message instanceof Message.OnHasPreviousNextChanged)?.payload.hasNext, true);
+  session.sent.length = 0;
+  await api.incoming(app, new Message(83, 'getPlaylist', {}), session);
+  const playlistReply = session.sent.find(message => message.name === 'nowPlayingPlaylist');
+  assert.equal(playlistReply?.AID, 83, 'getPlaylist must return the current queue on the requesting session');
+  assert.equal(playlistReply.payload.videoIds, [A, B, C].join(','));
+  assert.equal(playlistReply.payload.listId, 'explicit');
+  assert.equal(playlistReply.payload.currentIndex, 0);
+  assert.equal(playlistReply.payload.videoId, A);
+  session.sent.length = 0;
+  await p.publishProgress({ timelineOnly: true });
+  assert.deepEqual(session.sent.map(message => message.name), ['onStateChange'],
+    'a clock tick must not replace the queue, volume, or next recommendation');
   const inactive = sessions.slice(sessionStart).find(value => value !== session);
   inactive.sent.length = 0;
   await api.incoming(app, stateRequest, inactive);
   assert.deepEqual(inactive.sent.map(message => message.payload), [{}], 'unrelated client must not get playback state');
+  inactive.sent.length = 0;
+  await api.incoming(app, new Message(84, 'getPlaylist', {}), inactive);
+  assert.equal(inactive.sent.length, 0, 'unrelated client must not get the active playlist');
   assert.deepEqual({ plays, stops, session: p.continuousSession }, audioBefore);
   session.sent.length = 0;
   const actualGetState = p.getState.bind(p);
@@ -110,6 +125,10 @@ for (const theme of ['cl', 'm']) {
   assert.equal(p.queue.isUpdating, true);
   await p.publishProgress();
   assert.equal(session.sent.length, 0, 'pending navigation must not advertise a false Next through full progress snapshots');
+  await p.publishProgress({ timelineOnly: true });
+  assert.deepEqual(session.sent.map(message => message.name), ['onStateChange'],
+    'pending navigation must not stall current-track timing');
+  session.sent.length = 0;
   finishNavigation({ previous: null, next: { id: B, client: session.client, context: { playlistId: 'explicit', index: 1 } } });
   await update;
   await settle(() => session.sent.some(message => message instanceof Message.OnHasPreviousNextChanged));
@@ -122,6 +141,13 @@ for (const theme of ['cl', 'm']) {
   session.sent.length = 0;
   const lastUpdate = p.queue.updateByMessage({ name: 'updatePlaylist', payload: { listId: 'last', videoIds: A } }, session.client);
   finishNavigation({ previous: null, next: null }); await lastUpdate;
+  await settle(() => session.sent.some(message => message.name === 'nowPlayingPlaylist' && message.payload.listId === 'last'));
+  const lastQueue = session.sent.find(message => message.name === 'nowPlayingPlaylist' && message.payload.listId === 'last');
+  assert.equal(lastQueue.payload.videoIds, A, 'announce the replacement playlist with its actual content');
+  session.sent.length = 0;
+  await p.publishProgress();
+  assert.ok(!session.sent.some(message => message.name === 'nowPlayingPlaylist'),
+    'a repeated full status must not replace the same playlist again');
   const autoplayUpdate = p.queue.setAutoplayMode(Constants.AUTOPLAY_MODES.ENABLED);
   assert.equal(p.queue.isUpdating, true);
   finishNavigation({ previous: null, next: { id: C, client: session.client } });

@@ -1,3 +1,16 @@
+## 1.0.38 — Coada afișată de YTM și finalul sursei audio
+
+- Răspunde la `getPlaylist` cu `nowPlayingPlaylist` pentru sesiunea autorizată.
+  Anunță lista când piesa, coada sau sesiunea se schimbă. Identitatea și
+  poziția din listă provin din coada redată.
+- Actualizările periodice ale cursorului trimit `onStateChange`. Acoperă și
+  intervalul în care căutarea următoarei piese este în curs.
+- Separă finalul normal de terminarea procesului prin semnal. La o întrerupere,
+  reluarea aceleiași piese pornește de la cadrele PCM deja acceptate, inclusiv
+  când acestea au ieșit din coadă. Logul EOF include poziția calculată din PCM.
+- Păstrează golirea cozii la finalul normal, transportul continuu, derularea
+  existentă și treptele fine de volum la nivel mic.
+
 ## 1.0.37 — Bara de progres și controalele Cast
 
 - Folosește durata din metadatele extragerii audio a piesei curente dacă durata

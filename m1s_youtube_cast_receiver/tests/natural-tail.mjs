@@ -46,3 +46,48 @@ await Promise.all(session.sourceTasks);
 assert.deepEqual(Buffer.concat(actual),expected,'natural append preserves every old-tail and successor byte in order');
 assert.equal(killed,0,'natural append does not terminate children');
 console.log(`PASS: all ${expected.length} bytes retained through real _decodeTrackAttempt, PCM packet assembly, source EOF, append and output loop; partial last period padded once; no children killed.`);
+
+// A decoder killed by a signal has a null exit code. Treating that as EOF
+// would advance the playlist after delivering only this partial segment.
+const attempts = [];
+const completed = [];
+const resumed = new Session({
+  definition: { name: 'retry tail', key: 'retry-tail' },
+  handleContinuousSourceEof(id) { completed.push(id); }
+}, 2);
+const chunkCount = 20;
+const precedingAudio = Array.from({ length: chunkCount }, (_, i) => Buffer.alloc(bytes, i + 1));
+const remainingAudio = Buffer.alloc(bytes, 200);
+const delivered = [];
+resumed._enqueueChunk = async (_generation, chunk) => {
+  // The writer drained everything before the process failure was observed.
+  delivered.push(chunk);
+  return true;
+};
+resumed._spawnTrackProcesses = (id, position) => {
+  attempts.push({ id, position });
+  const first = attempts.length === 1;
+  const child = () => Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(), stderr: new PassThrough(),
+    exitCode: null, killed: false, kill() { this.killed = true; }
+  });
+  const ytdlp = child(), ffmpeg = child();
+  const audio = first ? Buffer.concat(precedingAudio) : remainingAudio;
+  setImmediate(() => {
+    ffmpeg.stdout.end(audio);
+    ytdlp.exitCode = 0;
+    ffmpeg.exitCode = first ? null : 0;
+    ffmpeg.killed = first;
+    ytdlp.emit('close', 0, null);
+    ffmpeg.emit('close', ffmpeg.exitCode, first ? 'SIGKILL' : null);
+  });
+  return { ytdlp, ffmpeg, sourcePlan: { invalidate() {}, reused: false } };
+};
+resumed.currentTrackGeneration = 1;
+await resumed._decodeTrack({ videoId: 'interrupted', generation: 1, position: 0 });
+assert.equal(attempts.length, 2, 'signal termination must retry the same track');
+assert.equal(attempts[1].id, 'interrupted');
+assert.equal(attempts[1].position, 0.7, 'resume after accepted PCM even if no chunks remain in the FIFO');
+assert.deepEqual(delivered, [...precedingAudio, remainingAudio]);
+assert.deepEqual(completed, ['interrupted'], 'only successful EOF may advance the queue');
+console.log('PASS: an interrupted decoder resumes after accepted PCM and does not trigger an early next item.');

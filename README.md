@@ -1,3 +1,10 @@
+## 1.0.38 — Coada Cast și finalul audio
+
+Sincronizează coada și poziția curentă a aplicației, inclusiv după o cerere
+`getPlaylist`. Recuperează sursa întreruptă de un semnal fără să trateze
+întreruperea ca final de piesă. Integrarea Aqara și regula de volum fin
+rămân compatibile cu configurația existentă.
+
 ## 1.0.37 — Sincronizarea stării Cast cu aplicația
 
 Publică identitatea piesei, poziția și durata împreună cu starea comenzilor

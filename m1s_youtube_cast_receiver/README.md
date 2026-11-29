@@ -1,3 +1,14 @@
+## 1.0.38 — Sincronizarea cozii și recuperarea sursei
+
+Trimite lista de piese și indexul curent prin `nowPlayingPlaylist`; mesajele
+periodice actualizează cronometrul. Un decodor oprit prin semnal declanșează
+reluarea sursei la poziția PCM acceptată. Pentru un final normal, ultimul PCM
+rămâne în flux înainte de piesa următoare, ca în versiunile anterioare.
+
+Pentru verificarea unei treceri, compară `decoded_end_s` din `Track source EOF`
+și `Natural successor committed` cu ce se aude pe hub. Derularea YTM folosește
+comanda `seekTo`, iar volumul păstrează pașii mici la niveluri joase.
+
 ## 1.0.37 — Starea de redare în YouTube și YouTube Music
 
 La cererea aplicației, add-on-ul poate trimite împreună piesa curentă,

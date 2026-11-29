@@ -752,10 +752,9 @@ class ContinuousAudioSession {
 
     for (let attempt = 0; attempt <= CONTINUOUS_RETRY_LIMIT; attempt += 1) {
       if (!this.active || generation !== this.currentTrackGeneration || this.paused) return;
-      const startedPcmBytes = this.queue
-        .filter((item) => item.generation === generation)
-        .reduce((sum, item) => sum + item.chunk.length, 0);
-      const result = await this._decodeTrackAttempt(videoId, resumePosition, generation);
+      const progress = { acceptedBytes: 0 };
+      const result = await this._decodeTrackAttempt(videoId, resumePosition, generation, progress);
+      const acceptedSeconds = progress.acceptedBytes / PCM_BYTES_PER_SECOND;
       if (result === 'cancelled') return;
       if (result === 'eof') {
         if (!this.active || generation !== this.currentTrackGeneration || this.paused) return;
@@ -764,19 +763,19 @@ class ContinuousAudioSession {
           const drained = this.trackOutputDrains.get(generation);
           if (drained && !drained.done) { drained.done = true; drained.resolve(Date.now()); }
         }
-        log('info', `[${this.definition.name}] Track source EOF: ${videoId}; advancing queue inside continuous stream.`);
+        log('info', `[${this.definition.name}] Track source EOF: ${videoId}; advancing queue inside continuous stream.`,
+          `session=${this.serial} track=${generation} decoded_end_s=${(resumePosition + acceptedSeconds).toFixed(3)}`);
         void this.player.handleContinuousSourceEof(videoId, generation);
         return;
       }
       if (attempt >= CONTINUOUS_RETRY_LIMIT) {
         throw new Error(`source failed after ${CONTINUOUS_RETRY_LIMIT + 1} attempt(s)`);
       }
-      const queuedNow = this.queue
-        .filter((item) => item.generation === generation)
-        .reduce((sum, item) => sum + item.chunk.length, 0);
-      const emittedEstimate = Math.max(0, queuedNow - startedPcmBytes) / PCM_BYTES_PER_SECOND;
-      resumePosition += emittedEstimate;
-      log('warn', `[${this.definition.name}] Retrying current track source without restarting HA.`, `${videoId} attempt=${attempt + 2}`);
+      // PCM already accepted can have left the FIFO before a decoder error
+      // arrives. Retry from the accepted frames, not the remaining queue size.
+      resumePosition += acceptedSeconds;
+      log('warn', `[${this.definition.name}] Retrying current track source without restarting HA.`,
+        `${videoId} attempt=${attempt + 2} resume_s=${resumePosition.toFixed(3)}`);
       await sleep(350 * (attempt + 1));
     }
   }
@@ -790,7 +789,7 @@ class ContinuousAudioSession {
       ...sourcePlan.args,
       '-f', 'bestaudio[ext=webm]/bestaudio', '-o', '-'
     ];
-    if (position > 0.5) ytdlpArgs.push('--download-sections', `*${position}-`);
+    if (position > 0) ytdlpArgs.push('--download-sections', `*${position}-`);
     ytdlpArgs.push(...sourcePlan.sourceArgs);
     log('info', `[TIMING][SOURCE-CACHE] [${this.definition.name}] video=${videoId} position=${position}s prepared_source=${sourcePlan.reused ? 'reused' : 'fresh'}`);
 
@@ -810,7 +809,7 @@ class ContinuousAudioSession {
     return { ytdlp, ffmpeg, diagnosticFile, sourcePlan };
   }
 
-  async _decodeTrackAttempt(videoId, position, generation) {
+  async _decodeTrackAttempt(videoId, position, generation, progress = { acceptedBytes: 0 }) {
     const diagnosticSourceAt = Date.now();
     let diagnosticFirstDecoded = false;
     log('info', `[TIMING][SOURCE] [${this.definition.name}] session=${this.serial} track=${generation} video=${videoId} position=${position}s source_start_at=${diagnosticSourceAt}`);
@@ -822,13 +821,19 @@ class ContinuousAudioSession {
     ytdlp.stderr.on('data', (chunk) => { if (ytdlpErr.length < 65536) ytdlpErr += chunk.toString(); });
     ffmpeg.stderr.on('data', (chunk) => { if (ffmpegErr.length < 65536) ffmpegErr += chunk.toString(); });
 
-    const ytClose = new Promise((resolve) => ytdlp.once('close', resolve));
-    const ffClose = new Promise((resolve) => ffmpeg.once('close', resolve));
+    const ytClose = new Promise(resolve => ytdlp.once('close', (code, signal) => resolve({ code, signal })));
+    const ffClose = new Promise(resolve => ffmpeg.once('close', (code, signal) => resolve({ code, signal })));
     ytdlp.stdin?.on?.('error', () => {});
     ffmpeg.stdin?.on?.('error', () => {});
 
     let buffer = Buffer.alloc(0);
     let lastFullChunk = null;
+    let lastAudioBytes = PCM_CHUNK_BYTES;
+    const enqueueAudio = async (chunk, audioBytes) => {
+      if (!(await this._enqueueChunk(generation, chunk))) return false;
+      progress.acceptedBytes += audioBytes;
+      return true;
+    };
     try {
       for await (const data of ffmpeg.stdout) {
         if (!diagnosticFirstDecoded) {
@@ -844,7 +849,7 @@ class ContinuousAudioSession {
           // Keep one final period in hand until EOF so source completion is not
           // announced ahead of the last real PCM period.
           if (lastFullChunk) {
-            if (!(await this._enqueueChunk(generation, lastFullChunk))) return 'cancelled';
+            if (!(await enqueueAudio(lastFullChunk, lastAudioBytes))) return 'cancelled';
           }
           lastFullChunk = Buffer.from(full);
         }
@@ -855,26 +860,29 @@ class ContinuousAudioSession {
         const padded = Buffer.alloc(PCM_CHUNK_BYTES);
         buffer.copy(padded);
         if (lastFullChunk) {
-          if (!(await this._enqueueChunk(generation, lastFullChunk))) return 'cancelled';
+          if (!(await enqueueAudio(lastFullChunk, lastAudioBytes))) return 'cancelled';
         }
         lastFullChunk = padded;
+        lastAudioBytes = buffer.length;
       }
       if (lastFullChunk) {
-        if (!(await this._enqueueChunk(generation, lastFullChunk))) return 'cancelled';
+        if (!(await enqueueAudio(lastFullChunk, lastAudioBytes))) return 'cancelled';
       }
 
-      const [ytCode, ffCode] = await Promise.all([ytClose, ffClose]);
+      const [yt, ff] = await Promise.all([ytClose, ffClose]);
       this.sourceChildren.delete(ytdlp);
       this.sourceChildren.delete(ffmpeg);
 
       if (!this.active || generation !== this.currentTrackGeneration || this.paused) return 'cancelled';
-      if ((ytCode === 0 || ytCode === null) && (ffCode === 0 || ffCode === null)) return 'eof';
+      // Node reports a null exit code on signal termination. That is an
+      // interruption of the source, not a successful end of the media.
+      if (yt.code === 0 && ff.code === 0 && !yt.signal && !ff.signal) return 'eof';
       sourcePlan.invalidate();
       if (sourcePlan.reused) {
         log('info', `[TIMING][SOURCE-CACHE] [${this.definition.name}] video=${videoId} cached_source_failed=true next_attempt=fresh_extraction`);
       }
       log('warn', `[${this.definition.name}] Source process ended unexpectedly.`,
-        `yt-dlp=${ytCode} ffmpeg=${ffCode} ${(ytdlpErr || ffmpegErr).trim().slice(-700)}`);
+        `yt-dlp=${yt.signal || yt.code} ffmpeg=${ff.signal || ff.code} ${(ytdlpErr || ffmpegErr).trim().slice(-700)}`);
       return 'failed';
     } finally {
       this.sourceChildren.delete(ytdlp);
@@ -1009,11 +1017,11 @@ class M1SPlayer extends Player {
     this.relinquishInProgress = false;
   }
 
-  async publishProgress() {
+  async publishProgress({ timelineOnly = false } = {}) {
     if (this.progressPublishing || !this.continuousSession?.active || !this.ownsTarget
         || this.sessionRelinquished || !this.connectedSenderIds.size
         || (this.startedAt === null && !this.paused)
-        || this.queue.isUpdating
+        || (!timelineOnly && this.queue.isUpdating)
         || this.status === Constants.PLAYER_STATUSES.LOADING) return;
     this.progressPublishing = true;
     try {
@@ -1026,7 +1034,7 @@ class M1SPlayer extends Player {
           || !videoId || videoId !== this.currentVideoId || current.queue.current?.id !== videoId
           || this.queue.current?.id !== videoId
           || !session.active || !this.connectedSenderIds.size || !this.ownsTarget
-          || this.sessionRelinquished || this.queue.isUpdating
+          || this.sessionRelinquished || (!timelineOnly && this.queue.isUpdating)
           || ![Constants.PLAYER_STATUSES.PLAYING, Constants.PLAYER_STATUSES.PAUSED].includes(this.status)
           || current.status !== this.status
           || ![Constants.PLAYER_STATUSES.PLAYING, Constants.PLAYER_STATUSES.PAUSED].includes(current.status)) return;
@@ -1035,9 +1043,9 @@ class M1SPlayer extends Player {
       // Navigation can finish while getState is awaiting volume/position.
       // Read its ready result now rather than announcing the earlier null next.
       current.queue = currentQueue;
-      this.navigationPublicationPending = false;
+      if (!timelineOnly) this.navigationPublicationPending = false;
       log('debug', `[TIMELINE] [${this.definition.name}] session=${session.serial} status=${current.status} position_s=${current.position} duration_s=${current.duration}`);
-      this.emit('state', { current, previous: null });
+      this.emit('state', { current, previous: null, m1sTimelineOnly: timelineOnly });
     }
     catch (error) { log('debug', `[${this.definition.name}] Progress publication failed.`, error?.message); }
     finally {
@@ -1066,7 +1074,7 @@ class M1SPlayer extends Player {
     void this.refreshNextSourcePreparation();
     this.progressTimer = setInterval(() => {
       void this.refreshNextSourcePreparation();
-      void this.publishProgress();
+      void this.publishProgress({ timelineOnly: true });
     }, 5000);
     this.progressTimer.unref?.();
   }
