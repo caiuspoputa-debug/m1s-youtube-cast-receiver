@@ -1,3 +1,22 @@
+1.0.37 validation
+
+- Prepared from the 1.0.36 release archive. A tablet connected to MP Cezara
+  showed 0:00 / 0:00 in two snapshots taken about 19 seconds apart.
+- Before the fix, the pinned App/Player test reproduced a wire duration of 0
+  with a known source duration of 180.5 s. It also reproduced a getNowPlaying
+  response lacking OnStateChange while the matching transport was playing.
+- The new tests verify the track and playlist context, cursor, seekable
+  duration and navigation through actual YT/YTM message construction, plus
+  stale requests, inactive clients, delayed paused-state refresh and invalid
+  metadata. State recovery makes no HA Play/Stop service calls.
+- All 28 npm test scripts passed, including IPv4 DIAL/SSDP, queue/autoplay,
+  natural-tail PCM byte preservation, continuous handoff, group/individual
+  controls, fine low-level volume, mute and BrowserChannel ACK.
+- All 51 project JavaScript modules passed syntax checks. The release package
+  contains source and tests, without node_modules or temporary tablet captures.
+- Scope: Node and packaged-source validation. A Home Assistant Supervisor
+  image build and Android/Aqara playback with 1.0.37 remain to be verified.
+
 1.0.36 validation
 
 - Built directly from the supplied 1.0.35 YT Disconnect Diagnostic sources.

@@ -102,6 +102,28 @@ export function patchWakeState(input, version) {
     });
     if (m1sCurrentMessages.length > 0) {
         session.sendMessage(m1sCurrentMessages)`;
+  const nowPlayingRequest = `        case 'getNowPlaying': {
+            sendMessages.push(new Message.NowPlaying(AID, m1sCanControl ? await ${player}.getState() : null));
+            break;
+        }`;
+  const guardedNowPlayingRequest = `        case 'getNowPlaying': {
+            const m1sPlayer = ${player};
+            if (!m1sCanControl || !m1sPlayer.continuousSession?.active || !m1sPlayer.ownsTarget
+                || m1sPlayer.sessionRelinquished
+                || ![PLAYER_STATUSES.PLAYING, PLAYER_STATUSES.PAUSED].includes(m1sPlayer.status)) {
+                sendMessages.push(new Message.NowPlaying(AID, m1sCanControl ? await m1sPlayer.getState() : null));
+                break;
+            }
+            const m1sRequestOwner = ${active};
+            const m1sCanReply = () => m1sRequestOwner === ${active}
+                && (session === m1sRequestOwner || (m1sYtmSidecar
+                    && isMusicSender(__classPrivateFieldGet(this, _YouTubeApp_connectedSenders, "f"), client)));
+            const m1sSnapshot = await m1sReadWakePlaybackState(m1sPlayer);
+            if (m1sSnapshot) {
+                m1sQueueWakeMessages(sendMessages, m1sSnapshot, m1sCanReply, AID, m1sPlayer.getNavInfo());
+            }
+            break;
+        }`;
 
   if (source.includes(marker)) {
     const complete = /^\/\/ M1S guarded playback snapshot on registered sender wake\n[\s\S]*?\/\/ M1S wake state helpers end\n/m;
@@ -113,6 +135,7 @@ export function patchWakeState(input, version) {
     source = source.replaceAll(`sendMessages.push(${messages});`, queueWake);
     if (source.includes(registeredRead)) replaceOnce(registeredRead, guardedRegisteredRead);
     if (source.includes(originalSend)) replaceOnce(originalSend, guardedSend);
+    if (!source.includes(guardedNowPlayingRequest)) replaceOnce(nowPlayingRequest, guardedNowPlayingRequest);
     if (!source.includes(guardedSend) || source.split(queueWake).length !== 3) throw new Error('Wake state final guard target mismatch');
     return source;
   }
@@ -136,6 +159,7 @@ export function patchWakeState(input, version) {
                     }`);
   replaceOnce(registeredRead, guardedRegisteredRead);
   replaceOnce(originalSend, guardedSend);
+  replaceOnce(nowPlayingRequest, guardedNowPlayingRequest);
   return snapshotHelper + source;
 }
 
@@ -146,7 +170,7 @@ export function installWakeState() {
   const source = fs.readFileSync(app, 'utf8');
   const patched = patchWakeState(source, packageInfo.version);
   if (patched !== source) fs.writeFileSync(app, patched);
-  console.log('M1S: guarded current-track snapshots enabled for registered sender wake.');
+  console.log('M1S: guarded current-track snapshots enabled for sender wake and getNowPlaying.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) installWakeState();

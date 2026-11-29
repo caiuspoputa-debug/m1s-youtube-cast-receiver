@@ -1036,6 +1036,7 @@ class M1SPlayer extends Player {
       // Read its ready result now rather than announcing the earlier null next.
       current.queue = currentQueue;
       this.navigationPublicationPending = false;
+      log('debug', `[TIMELINE] [${this.definition.name}] session=${session.serial} status=${current.status} position_s=${current.position} duration_s=${current.duration}`);
       this.emit('state', { current, previous: null });
     }
     catch (error) { log('debug', `[${this.definition.name}] Progress publication failed.`, error?.message); }
@@ -1436,9 +1437,14 @@ class M1SPlayer extends Player {
       if (generation !== this.playGeneration || videoId !== this.currentVideoId) return;
       this.title = metadata?.title || this.title;
       this.artist = metadata?.artist || metadata?.uploader || metadata?.channel || this.artist;
-      this.duration = Number(metadata?.duration || 0) || this.duration;
+      const duration = Number(metadata?.duration);
+      const durationChanged = Number.isFinite(duration) && duration > 0 && duration !== this.duration;
+      if (durationChanged) this.duration = duration;
       void this.refreshNextSourcePreparation();
       log('debug', `[${this.definition.name}] Metadata ready: ${this.title}`, this.duration ? `${this.duration.toFixed(1)}s` : '');
+      // Reuse the guarded snapshot publisher for metadata that arrives after
+      // PLAYING or PAUSED. It coalesces with any active publication.
+      if (durationChanged) void this.publishNavigationState();
       if (this.metadataPublishedGeneration === generation) {
         void this.publishHomeAssistantMetadata(videoId, generation);
       }
@@ -2056,7 +2062,14 @@ class M1SPlayer extends Player {
   }
 
   async doGetDuration() {
-    return this.duration;
+    if (Number.isFinite(this.duration) && this.duration > 0) return this.duration;
+    // The playback extractor may already have the info even when the separate
+    // background metadata request is slow or fails.
+    if (!this.currentVideoId || typeof preparedSources === 'undefined') return 0;
+    const duration = Number(preparedSources.displayMetadata(this.currentVideoId)?.duration);
+    if (!Number.isFinite(duration) || duration <= 0) return 0;
+    this.duration = duration;
+    return duration;
   }
 }
 

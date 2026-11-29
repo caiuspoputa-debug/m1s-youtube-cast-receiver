@@ -1,3 +1,10 @@
+## 1.0.37 — Sincronizarea stării Cast cu aplicația
+
+Publică identitatea piesei, poziția și durata împreună cu starea comenzilor
+când YouTube sau YouTube Music solicită piesa curentă. Durata din extragerea
+audio poate fi folosită imediat. Actualizarea este compatibilă cu setările
+existente și folosește fluxul PCM și treptele fine de volum din 1.0.36.
+
 ## 1.0.36 — DIAL IPv4 accesibil
 
 Pastreaza anuntarea LAN/SSDP si toate functiile 1.0.35, dar leaga explicit

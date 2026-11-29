@@ -47,9 +47,13 @@ return {
 const source = fs.readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
 const playerCode = source.slice(source.indexOf('class M1SPlayer extends Player {'), source.indexOf('\nasync function initializeVolume'));
 const volumeServices = [];
-const M1S = new Function('Player', 'Constants', 'log', 'sleep', 'haService', 'haRequest', `${playerCode}\nreturn M1SPlayer;`)
+const cachedDurations = new Map();
+const preparedSources = { displayMetadata: id => cachedDurations.get(id) };
+let readMetadata = async () => ({});
+const M1S = new Function('Player', 'Constants', 'log', 'sleep', 'haService', 'haRequest',
+  'preparedSources', 'getMetadata', `${playerCode}\nreturn M1SPlayer;`)
   (Player, Constants, () => {}, async () => {}, async (...args) => volumeServices.push(args),
-    async () => ({ attributes: { is_volume_muted: false } }));
+    async () => ({ attributes: { is_volume_muted: false } }), preparedSources, id => readMetadata(id));
 const p = new M1S({ name: 'Wake test', key: 'wake', entityId: 'media_player.wake' });
 let plays = 0, stops = 0;
 p.doPlay = async (video, position) => {
@@ -301,3 +305,68 @@ for (const withConnectionEvent of [true, false]) {
 }
 
 console.log('PASS: actual App/M1S restore track, cursor and volume after locked-phone wake; real Play/Stop races at both async handoffs and stale/live-queue reads are guarded; phone volume still reaches HA without restarting audio.');
+
+// A cold Cast start can play the music while the separate metadata lookup is
+// still pending. Duration must be available from the normal source extraction.
+const timelineTrack = 'BBBBBBBBBBB';
+p.musicSenderActive = true;
+p.duration = 0;
+p.basePosition = 22;
+p.startedAt = Date.now();
+yt.sent.length = ytm.sent.length = 0;
+await p.publishProgress();
+assert.equal(ytm.sent.find(message => message instanceof Message.OnStateChange)?.payload.duration, 0);
+
+cachedDurations.set(timelineTrack, { duration: 180.5 });
+yt.sent.length = ytm.sent.length = 0;
+const timelineAudioBefore = { plays, stops, session: p.continuousSession, startedAt: p.startedAt };
+await p.publishProgress();
+for (const target of [yt, ytm]) {
+  fullSnapshot(target.sent);
+  const now = target.sent.find(message => message instanceof Message.NowPlaying);
+  const state = target.sent.find(message => message instanceof Message.OnStateChange);
+  for (const message of [now, state]) {
+    assert.equal(message.payload.duration, 180.5, 'wire duration must come from the current extracted source');
+    assert.equal(message.payload.seekableEndTime, 180.5);
+  }
+}
+assert.deepEqual({ plays, stops, session: p.continuousSession, startedAt: p.startedAt }, timelineAudioBefore);
+
+// Metadata can arrive after an initial zero-duration snapshot. Republish
+// immediately, even while paused, without altering the status or track.
+cachedDurations.clear();
+p.duration = 0;
+p.paused = true;
+p.startedAt = null;
+await p.notifyExternalStateChange(Constants.PLAYER_STATUSES.PAUSED);
+yt.sent.length = ytm.sent.length = 0;
+readMetadata = async () => ({ duration: 185 });
+await p.enrichMetadata(timelineTrack, p.playGeneration);
+await settle(() => !p.progressPublishing);
+for (const target of [yt, ytm]) {
+  const state = target.sent.find(message => message instanceof Message.OnStateChange);
+  assert.equal(state?.payload.duration, 185, 'late duration must reach the sender without waiting for the timer');
+  assert.equal(state.payload.currentTime, 22);
+  assert.equal(state.payload.state, Constants.PLAYER_STATUSES.PAUSED);
+}
+assert.equal(plays, timelineAudioBefore.plays);
+assert.equal(stops, timelineAudioBefore.stops);
+assert.equal(p.continuousSession, timelineAudioBefore.session);
+
+// A late response from the previous track and invalid durations cannot leak.
+let finishMetadata;
+readMetadata = () => new Promise(resolve => { finishMetadata = resolve; });
+const obsolete = p.enrichMetadata(timelineTrack, p.playGeneration);
+await p.play({ id: 'AAAAAAAAAAA' }, 0);
+p.duration = 0;
+cachedDurations.set(timelineTrack, { duration: 185 });
+cachedDurations.set('AAAAAAAAAAA', { duration: Infinity });
+yt.sent.length = ytm.sent.length = 0;
+finishMetadata({ duration: 185 });
+await obsolete;
+assert.equal(await p.getDuration(), 0);
+assert.equal(yt.sent.length + ytm.sent.length, 0);
+readMetadata = async () => ({ duration: -1 });
+await p.enrichMetadata('AAAAAAAAAAA', p.playGeneration);
+assert.equal(await p.getDuration(), 0);
+console.log('PASS: the current extracted source supplies duration to real YT/YTM messages, late metadata refreshes paused state, and invalid/stale metadata leaves playback untouched.');

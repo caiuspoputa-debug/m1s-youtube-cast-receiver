@@ -1,3 +1,14 @@
+## 1.0.37 — Starea de redare în YouTube și YouTube Music
+
+La cererea aplicației, add-on-ul poate trimite împreună piesa curentă,
+poziția, durata și starea butoanelor. Durata poate veni și din extragerea
+sursei redate, iar sosirea ei ulterioară actualizează starea Cast.
+
+Verificarea pe tabletă a arătat `0:00 / 0:00` chiar când interfața indica
+redarea. Această versiune corectează două probleme reproduse în testele
+mesajelor: omiterea unei durate deja extrase și răspunsul parțial la
+`getNowPlaying`. Afișarea în aplicația de pe dispozitiv se verifică după update.
+
 ## 1.0.36 — Receiver-ele DIAL raspund pe IPv4
 
 1.0.35 anunta corect toate receiver-ele pe LAN IPv4, dar serverele HTTP DIAL din

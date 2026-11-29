@@ -32,7 +32,8 @@ delete dependencies.default;
 const appCode = appSource.replace(/^import .*;\r?\n/gm, '').replace('export default YouTubeApp;', '');
 const api = new Function(...Object.keys(dependencies), `${appCode}
 return { App: YouTubeApp,
-  connected: (app, sender, session) => _YouTubeApp_handleSenderConnected.call(app, sender, session)
+  connected: (app, sender, session) => _YouTubeApp_handleSenderConnected.call(app, sender, session),
+  incoming: (app, message, session) => _YouTubeApp_handleIncomingMessage.call(app, message, session)
 };`)(...Object.values(dependencies));
 const source = fs.readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
 const playerCode = source.slice(source.indexOf('class M1SPlayer extends Player {'), source.indexOf('\nasync function initializeVolume'));
@@ -74,7 +75,33 @@ for (const theme of ['cl', 'm']) {
   await settle(() => !p.progressPublishing);
   session.sent.length = 0;
   const audioBefore = { plays, stops, session: p.continuousSession };
+  const stateRequest = new Message(82, 'getNowPlaying', {});
+  await api.incoming(app, stateRequest, session);
+  const requested = session.sent.find(message => message instanceof Message.NowPlaying);
+  const requestedState = session.sent.find(message => message instanceof Message.OnStateChange);
+  assert.equal(requested?.payload.videoId, A);
+  assert.equal(requested?.payload.listId, 'explicit');
+  assert.equal(requested?.payload.currentIndex, 0);
+  assert.equal(requestedState?.payload.duration, 100, 'on-demand recovery must send timeline state too');
+  assert.equal(requestedState?.payload.currentTime, requested.payload.currentTime);
+  assert.equal(session.sent.find(message => message instanceof Message.OnHasPreviousNextChanged)?.payload.hasNext, true);
+  const inactive = sessions.slice(sessionStart).find(value => value !== session);
+  inactive.sent.length = 0;
+  await api.incoming(app, stateRequest, inactive);
+  assert.deepEqual(inactive.sent.map(message => message.payload), [{}], 'unrelated client must not get playback state');
+  assert.deepEqual({ plays, stops, session: p.continuousSession }, audioBefore);
+  session.sent.length = 0;
   const actualGetState = p.getState.bind(p);
+  const snapshot = await actualGetState();
+  let resolveRequestedState;
+  p.getState = () => new Promise(resolve => { resolveRequestedState = resolve; });
+  const pendingRequest = api.incoming(app, stateRequest, session);
+  await settle(() => Boolean(resolveRequestedState));
+  p.playGeneration++;
+  resolveRequestedState(snapshot);
+  await pendingRequest;
+  p.getState = actualGetState;
+  assert.deepEqual(session.sent, [], 'a request superseded by another playback generation must send nothing');
   let finishNavigation;
   p.queue.setRequestHandler({ getPreviousNextVideosAbortable: () => new Promise(resolve => { finishNavigation = resolve; }), reset() {} });
   const update = p.queue.updateByMessage({ name: 'updatePlaylist', payload: {

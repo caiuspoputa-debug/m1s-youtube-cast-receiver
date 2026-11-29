@@ -1,3 +1,15 @@
+## 1.0.37 — Bara de progres și controalele Cast
+
+- Folosește durata din metadatele extragerii audio a piesei curente dacă durata
+  a lipsit din comanda Cast. O durată validă primită ulterior declanșează o
+  actualizare a stării, inclusiv atunci când piesa este pe pauză.
+- La `getNowPlaying`, sesiunea autorizată primește împreună identitatea piesei,
+  poziția, durata, starea și comenzile disponibile. Răspunsurile sunt validate
+  înainte de trimitere, inclusiv după o schimbare de piesă sau sesiune.
+- În modul debug, liniile `[TIMELINE]` arată poziția și durata publicate.
+- Finalul PCM, trecerea naturală în coadă și treptele fine de volum la nivel
+  mic sunt cele din 1.0.36. Nu este necesar un update al integrării Aqara.
+
 ## 1.0.36 — Porturile DIAL accesibile pe IPv4
 
 - Pastreaza integral anuntarea buna din 1.0.35: selectia LAN automata,
