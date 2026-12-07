@@ -37,8 +37,9 @@ return { App: YouTubeApp,
 };`)(...Object.values(dependencies));
 const source = fs.readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
 const playerCode = source.slice(source.indexOf('class M1SPlayer extends Player {'), source.indexOf('\nasync function initializeVolume'));
-const M1S = new Function('Player', 'Constants', 'log', 'sleep', `${playerCode}\nreturn M1SPlayer;`)
-  (Player, Constants, () => {}, async () => {});
+const preparedSources = { displayMetadata: id => id === 'AAAAAAAAAAA' ? { duration: 189 } : null };
+const M1S = new Function('Player', 'Constants', 'log', 'sleep', 'preparedSources', `${playerCode}\nreturn M1SPlayer;`)
+  (Player, Constants, () => {}, async () => {}, preparedSources);
 const queueCode = source.slice(source.indexOf('function installQueueLogging(player) {'), source.indexOf('\nreceiverDefinitions = await discoverReceiverDefinitions()'));
 const installQueueLogging = new Function('log', `${queueCode}\nreturn installQueueLogging;`)(() => {});
 const [A, B, C] = ['AAAAAAAAAAA', 'BBBBBBBBBBB', 'CCCCCCCCCCC'];
@@ -47,7 +48,7 @@ const settle = async predicate => {
   assert.ok(predicate(), 'asynchronous ready publication must complete without a periodic timer');
 };
 
-for (const theme of ['cl', 'm']) {
+for (const [theme, musicSender] of [['cl', false], ['m', true], ['cl', true]]) {
   const p = new M1S({ name: `Navigation ${theme}`, key: `nav-${theme}`, entityId: 'media_player.navigation' });
   let plays = 0, stops = 0;
   p.doPlay = async (video, position) => {
@@ -197,6 +198,48 @@ for (const theme of ['cl', 'm']) {
   }
   assert.equal(plays, audioBefore.plays); assert.equal(stops, audioBefore.stops);
   assert.equal(p.continuousSession, audioBefore.session);
+
+  // Select a new list and resume a clip beyond the previous track's duration.
+  // The sender receives the LOADING snapshot before the new decoder is ready.
+  p.musicSenderActive = musicSender;
+  const replacement = p.queue.updateByMessage({ name: 'setPlaylist', payload: {
+    listId: 'replacement', videoIds: [B, C].join(','), videoId: B, currentIndex: '0'
+  } }, session.client);
+  finishNavigation({ previous: null, next: { id: C, client: session.client } });
+  await replacement;
+  await settle(() => !p.progressPublishing);
+  session.sent.length = 0;
+  let markReady;
+  const originalPlay = p.doPlay;
+  p.doPlay = async (video, position) => {
+    await new Promise(resolve => { markReady = resolve; });
+    await originalPlay(video, position);
+    p.duration = 3865;
+    return true;
+  };
+  const pendingPlay = p.play(p.queue.current, 1389, 87);
+  await settle(() => Boolean(markReady));
+  const duringLoad = session.sent.find(message => message.name === 'nowPlaying');
+  assert.equal(duringLoad?.payload.videoId, B, 'loading state must identify the selected clip');
+  assert.equal(duringLoad?.payload.currentTime, 1389);
+  assert.equal(duringLoad?.payload.duration, 0, 'loading state must never reuse the previous clip duration');
+  if (musicSender) {
+    const loadingQueue = session.sent.find(message => message.name === 'nowPlayingPlaylist');
+    assert.ok(loadingQueue, 'YTM needs the queue while the selected clip is loading');
+    assert.ok(session.sent.indexOf(loadingQueue) < session.sent.indexOf(duringLoad));
+    assert.equal(loadingQueue.payload.videoIds, [B, C].join(','));
+    assert.equal(loadingQueue.payload.videoId, B);
+    assert.equal(loadingQueue.payload.state, Constants.PLAYER_STATUSES.LOADING);
+  } else {
+    assert.equal(session.sent.some(message => message.name === 'nowPlayingPlaylist'), false);
+  }
+  session.sent.length = 0;
+  markReady();
+  await pendingPlay;
+  const readyQueue = session.sent.find(message => message.name === 'nowPlayingPlaylist');
+  assert.equal(readyQueue?.payload.duration, 3865, 'playing state must publish the actual duration');
+  assert.equal(readyQueue?.payload.state, Constants.PLAYER_STATUSES.PLAYING);
+  assert.equal(p.continuousSession, audioBefore.session, 'metadata publication must keep the audio transport');
 }
 assert.equal(remoteCalls, 0, 'ordinary explicit queues retain their local navigation semantics');
 console.log('PASS: actual YT/YTM App and M1S Player publish ready navigation/autoplay identity immediately, suppress transient false Next progress, coalesce pending reads, and guard stale sessions without audio commands or timers.');

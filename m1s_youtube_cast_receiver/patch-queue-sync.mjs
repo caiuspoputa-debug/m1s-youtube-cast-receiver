@@ -20,7 +20,12 @@ function m1sPlaylistMessage(AID, state) {
     return new Message(AID, 'nowPlayingPlaylist', payload);
 }
 function m1sAnnounceCurrentPlaylist(app, player, owner, AID, state) {
-    if (!player.continuousSession?.active || !player.ownsTarget || player.sessionRelinquished
+    const loading = state.status === PLAYER_STATUSES.LOADING;
+    if (loading) {
+        // A YTM sender can start resolving the selected video as soon as it
+        // receives nowPlaying, before the audio transport has started.
+        if (!player.musicSenderActive || player.queue.current?.id !== state.queue.current?.id) return null;
+    } else if (!player.continuousSession?.active || !player.ownsTarget || player.sessionRelinquished
         || player.currentVideoId !== state.queue.current?.id
         || ![PLAYER_STATUSES.PLAYING, PLAYER_STATUSES.PAUSED].includes(state.status)) return null;
     const message = m1sPlaylistMessage(AID, state);
@@ -28,9 +33,10 @@ function m1sAnnounceCurrentPlaylist(app, player, owner, AID, state) {
     const { listId, currentIndex, videoIds } = message.payload;
     const previous = m1sAnnouncedPlaylists.get(app);
     if (previous?.owner === owner && previous?.transport === player.continuousSession
+        && previous.loading === loading
         && previous.listId === listId && previous.currentIndex === currentIndex
         && previous.videoIds === videoIds) return null;
-    m1sAnnouncedPlaylists.set(app, { owner, transport: player.continuousSession, listId, currentIndex, videoIds });
+    m1sAnnouncedPlaylists.set(app, { owner, transport: player.continuousSession, loading, listId, currentIndex, videoIds });
     return message;
 }
 `;

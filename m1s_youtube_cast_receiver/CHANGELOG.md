@@ -1,3 +1,13 @@
+## 1.0.39 — Starea YouTube Music și volumul la pornire
+
+- Publică lista piesei selectate înainte de starea de încărcare trimisă către
+  YouTube Music. La pornirea efectivă, starea include durata clipului curent.
+- La o sesiune nouă de YouTube Music pe un hub individual aflat pe mute, setează
+  volumul la 2%, confirmă nivelul în Home Assistant și apoi dezactivează mute.
+  Schimbările de piesă și derularea folosesc volumul ales de utilizator.
+- Testele acoperă indexul cozii, poziția, volumul fin, selecția rapidă și
+  redarea integrală a finalului PCM.
+
 ## 1.0.38 — Coada afișată de YTM și finalul sursei audio
 
 - Răspunde la `getPlaylist` cu `nowPlayingPlaylist` pentru sesiunea autorizată.

@@ -1,3 +1,11 @@
+## Volum inițial YouTube Music
+
+La începutul unei sesiuni Cast noi de YouTube Music, add-on-ul citește starea
+hubului individual din Home Assistant. Dacă hubul este pe mute, confirmă
+nivelul de 2% înainte să îl facă audibil. Redarea următoarelor piese, pauza
+și derularea păstrează setările de volum și mute ale utilizatorului. Regula
+se aplică automat huburilor individuale și nu cere configurare.
+
 ## Corectie vizibilitate Cast — versiunea 1.0.36
 
 Versiunea 1.0.36 pastreaza anunturile SSDP IPv4 din 1.0.35 si face accesibile pe

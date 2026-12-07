@@ -1,3 +1,11 @@
+## 1.0.39 — Sincronizarea YouTube Music și pornirea la 2%
+
+La încărcarea piesei, mesajele către YouTube Music includ coada curentă și
+datele clipului selectat. Un hub individual aflat pe mute pornește la 2% la
+începutul unei sesiuni YouTube Music, după confirmarea nivelului în Home
+Assistant. Apoi, volumul și mute sunt controlate ca de obicei.
+
+
 ## 1.0.38 — Coada Cast și finalul audio
 
 Sincronizează coada și poziția curentă a aplicației, inclusiv după o cerere
