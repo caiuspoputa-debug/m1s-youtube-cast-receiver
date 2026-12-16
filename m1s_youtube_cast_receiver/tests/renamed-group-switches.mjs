@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const source = fs.readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
+const code = source.slice(source.indexOf('const INCLUDE_SWITCH_SUFFIX'), source.indexOf('async function discoverReceiverDefinitions'));
+const find = new Function('log', code + '\nreturn findIncludeSwitchForMediaPlayer;')(() => {});
+const rooms = ['bucatarie','living','balcon','camera_de_oaspeti','baie','dormitor'];
+const states = rooms.map(room => ({entity_id: `switch.grup_${room}`}));
+for (const room of rooms) assert.equal(find(`media_player.${room}`, states), `switch.grup_${room}`);
+assert.equal(find('media_player.unknown', states), null);
+assert.equal(find('media_player.aqara_m1s_zigbee_router_192_168_0_221_media_player', [{entity_id:'switch.aqara_m1s_zigbee_router_192_168_0_221_include_in_m1s_media_group'}]), 'switch.aqara_m1s_zigbee_router_192_168_0_221_include_in_m1s_media_group');
+console.log('Six renamed switches and legacy mapping passed.');

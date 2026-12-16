@@ -1,3 +1,11 @@
+## 1.0.39 — Coperta, poziția și volumul inițial în YouTube Music
+
+YouTube Music primește coada la încărcarea piesei selectate și durata acesteia
+imediat ce este disponibilă. La prima pornire a unei sesiuni YTM, un hub
+individual aflat pe mute pornește la 2% după confirmarea nivelului în Home
+Assistant. Volumul unui hub deja audibil și volumul grupului sunt controlate
+din aplicație sau Home Assistant, ca înainte.
+
 ## 1.0.38 — Sincronizarea cozii și recuperarea sursei
 
 Trimite lista de piese și indexul curent prin `nowPlayingPlaylist`; mesajele

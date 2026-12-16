@@ -1,3 +1,20 @@
+## 1.0.40 — Compatibilitate entități redenumite
+
+- Listă explicită de media playere, separată prin virgule, în individual_match.
+- Asociere automată switch.grup_<nume>, cu păstrarea convenției vechi.
+- Bazat pe versiunea originală 1.0.39 din 7 decembrie 2026; păstrează corecțiile YTM.
+- Eroarea SID / gsessionid nu este corectată în această versiune.
+
+## 1.0.39 — Starea YouTube Music și volumul la pornire
+
+- Publică lista piesei selectate înainte de starea de încărcare trimisă către
+  YouTube Music. La pornirea efectivă, starea include durata clipului curent.
+- La o sesiune nouă de YouTube Music pe un hub individual aflat pe mute, setează
+  volumul la 2%, confirmă nivelul în Home Assistant și apoi dezactivează mute.
+  Schimbările de piesă și derularea folosesc volumul ales de utilizator.
+- Testele acoperă indexul cozii, poziția, volumul fin, selecția rapidă și
+  redarea integrală a finalului PCM.
+
 ## 1.0.38 — Coada afișată de YTM și finalul sursei audio
 
 - Răspunde la `getPlaylist` cu `nowPlayingPlaylist` pentru sesiunea autorizată.
@@ -528,8 +545,3 @@ Installation: replace the add-on source folder from this repository and rebuild/
 - `package.json`, Dockerfile, `run.sh`, repository metadata and all add-on options are unchanged from `0.3.52`.
 - Only the Home Assistant add-on `version:` is changed to `1.0.1`.
 - Documentation now describes only the continuous-session architecture and records the approaches that must not be reintroduced.
-
-## 1.0.39 — renamed HA entities
-- Exact comma-separated individual_match list; legacy substring matching preserved.
-- Recognize switch.grup_<media player suffix>.
-- YouTube session startup remains unmodified and unverified.
