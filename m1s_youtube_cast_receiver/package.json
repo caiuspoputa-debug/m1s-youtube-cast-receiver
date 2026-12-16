@@ -1,6 +1,6 @@
 {
   "name": "m1s-youtube-cast-receiver",
-  "version": "1.0.45",
+  "version": "1.0.46",
   "private": true,
   "type": "module",
   "dependencies": {

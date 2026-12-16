@@ -11,5 +11,10 @@ export function individualReceiverMatches(state, match) {
   const entityId = String(state?.entity_id || '');
   const friendlyName = String(state?.attributes?.friendly_name || '');
   const haystack = `${entityId} ${friendlyName}`.toLowerCase();
-  return haystack.includes(normalizeIndividualMatch(match));
+  // Each nonempty term uses the same substring rule as a single filter.
+  // Never pass an empty string to includes(): it would match every player.
+  return normalizeIndividualMatch(match).split(',').some(part => {
+    const term = part.trim();
+    return term.length > 0 && haystack.includes(normalizeIndividualMatch(term));
+  });
 }

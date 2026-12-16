@@ -1,3 +1,8 @@
+1.0.46 validation
+
+- Clean npm ci, Node 24, 32 test scripts passed. Six individual entities plus the group in simulated discovery. Checked whitespace, case, duplicate and blank terms, default and legacy matches, disabled individuals and receiver limits.
+- Local comparison of historical entity IDs: default filter 12 -> 12, six-value filter 0 -> 6. Discovery results depend on current HA states and names. No installation on HA.
+
 1.0.45 validation
 
 - Clean npm ci, Node 24, 32 test scripts. Simulated unavailable startup, loss and recovery on the same DIAL port, communication failures, retry cancellation, fallback and shutdown. Existing discovery, playback and credential tests passed.

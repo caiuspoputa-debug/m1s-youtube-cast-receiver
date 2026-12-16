@@ -1,3 +1,16 @@
+## 1.0.46 — Filtre multiple pentru playerele individuale
+
+Opțiunea `individual_match` acceptă și o listă de valori separate prin virgulă. Exemplu pentru șase camere:
+
+```yaml
+include_individual: true
+individual_match: "bucatarie,living,balcon,camera_de_oaspeti,baie,dormitor"
+```
+
+Este suficient ca o valoare să apară în identificatorul sau numele afișat al playerului. Literele mari și mici sunt echivalente. Spațiile de la capete și elementele goale sunt ignorate. Același player apare o singură dată. Un termen scurt precum `living` poate include și un televizor cu acest nume.
+
+Filtrul implicit și filtrele cu o singură valoare rămân compatibile. Se păstrează regulile de disponibilitate din 1.0.45. Actualizarea nu schimbă redarea sau configurarea grupului.
+
 ## 1.0.45 — Disponibilitatea huburilor în Cast
 
 - Un player individual cu starea Home Assistant `unavailable` sau `unknown` rămâne ascuns la pornire. Numele și portul său rămân rezervate.
@@ -148,7 +161,7 @@ The add-on creates:
 - one receiver for the configured group target, by default `media_player.m1s_media_group`;
 - individual receivers discovered from Home Assistant when `include_individual: true`.
 
-Individual discovery uses `individual_match` against the media player entity id and friendly name. Default: `aqara_m1s_zigbee_router`.
+Individual discovery uses `individual_match` against the media player entity id and friendly name. Default: `aqara_m1s_zigbee`. Separate multiple substrings with commas. A case-insensitive match on any nonempty term is enough.
 
 ## Ports
 
@@ -173,7 +186,7 @@ With `auto_remove_individual_from_group: true`, an M1S selected directly can be 
 - `stream_host`: blank uses automatic LAN IPv4 detection.
 - `enable_tv_code`: enable manual TV pairing code for the group receiver.
 - `include_individual`: discover individual M1S media players.
-- `individual_match`: discovery text for individual players.
+- `individual_match`: one substring or a comma-separated list for individual players.
 - `max_receivers`: maximum number of receivers including the group.
 - `resume_interrupted_stream`: preserved 0.3.52 option.
 - `resume_interrupted_delay_ms`: preserved 0.3.52 option.

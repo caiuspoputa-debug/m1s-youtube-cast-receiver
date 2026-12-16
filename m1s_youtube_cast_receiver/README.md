@@ -1,3 +1,16 @@
+## 1.0.46 — Filtre multiple pentru playerele individuale
+
+Opțiunea `individual_match` acceptă și o listă de valori separate prin virgulă. Exemplu pentru șase camere:
+
+```yaml
+include_individual: true
+individual_match: "bucatarie,living,balcon,camera_de_oaspeti,baie,dormitor"
+```
+
+Este suficient ca o valoare să apară în identificatorul sau numele afișat al playerului. Literele mari și mici sunt echivalente. Spațiile de la capete și elementele goale sunt ignorate. Același player apare o singură dată. Un termen scurt precum `living` poate include și un televizor cu acest nume.
+
+Filtrul implicit și filtrele cu o singură valoare rămân compatibile. Se păstrează regulile de disponibilitate din 1.0.45. Actualizarea nu schimbă redarea sau configurarea grupului.
+
 ## 1.0.45 — Disponibilitatea huburilor în Cast
 
 - Un player individual cu starea Home Assistant `unavailable` sau `unknown` rămâne ascuns la pornire. Numele și portul său rămân rezervate.
