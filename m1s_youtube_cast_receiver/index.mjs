@@ -91,9 +91,9 @@ function log(level, message, extra = '') {
   console.log(`[M1S-YT][${level.toUpperCase()}] ${message}${suffix}`);
 }
 
-async function haRequest(apiPath, { method = 'GET', body } = {}) {
+async function haRequest(apiPath, { method = 'GET', body, signal } = {}) {
   const response = await fetch(`http://supervisor/core/api${apiPath}`, {
-    method,
+    method, signal,
     headers: {
       Authorization: `Bearer ${supervisorToken}`,
       'Content-Type': 'application/json'
@@ -102,7 +102,7 @@ async function haRequest(apiPath, { method = 'GET', body } = {}) {
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Home Assistant API ${method} ${apiPath} -> ${response.status}: ${text.slice(0, 500)}`);
+    throw Object.assign(new Error(`Home Assistant API ${method} ${apiPath} -> ${response.status}: ${text.slice(0, 500)}`), {status: response.status});
   }
   const type = response.headers.get('content-type') || '';
   return type.includes('application/json') ? response.json() : response.text();
@@ -278,6 +278,7 @@ async function discoverReceiverDefinitions() {
       key: safeKey(entityId.replace(/^media_player\./, '')),
       entityId,
       name,
+      initialState: state.state,
       port: cfg.dialPort + index,
       isGroup: false,
       includeSwitchEntity: findIncludeSwitchForMediaPlayer(entityId, states)
@@ -415,6 +416,7 @@ function getMetadata(videoId) {
 }
 
 let streamSerial = 0;
+import { availabilityMonitor, unavailable } from './availability.mjs';
 import { manageReceivers } from './receiver-startup.mjs';
 const runtimePlayersByKey = new Map();
 const fleet = manageReceivers(startReceiver,log);
@@ -2123,14 +2125,16 @@ class M1SPlayer extends Player {
 
 async function initializeVolume(player) {
   try {
-    const state = await haRequest(`/states/${encodeURIComponent(player.definition.entityId)}`);
+    const state = await haRequest(`/states/${encodeURIComponent(player.definition.entityId)}`, {signal: AbortSignal.timeout(6000)});
     const attrs = state?.attributes || {};
     const level = Number(attrs.volume_level);
     const muted = Boolean(attrs.is_volume_muted);
     if (Number.isFinite(level)) {
       player.volume = { level: Math.round(Math.min(1, Math.max(0, level)) * 10000) / 100, muted };
     }
+    return state?.state;
   } catch (error) {
+    if (error.status === 404) return 'unavailable';
     log('warn', `[${player.definition.name}] Could not read initial target volume.`, error.message);
   }
 }
@@ -2208,7 +2212,8 @@ const receiverStores = new Map();
 let discoveryNetwork;
 async function startReceiver(def) {
     const player = new M1SPlayer(def);
-    await initializeVolume(player);
+    const currentState = await initializeVolume(player);
+    if (!def.isGroup && (!currentState || unavailable(currentState))) return null;
     installQueueLogging(player);
 
     if (!receiverStores.has(def.key)) receiverStores.set(def.key, new JsonDataStore(def.key));
@@ -2271,7 +2276,12 @@ async function startReceiver(def) {
       if (player.castClients?.YT === 'ready') startPairing();
       else player.once('castYTRecovered', startPairing);
     }
-    return {def,receiver,pairing,player};
+    return {def,receiver,pairing,player,async retire() {
+      if (runtimePlayersByKey.get(def.key) === player) runtimePlayersByKey.delete(def.key);
+      player.sessionRelinquished = true;
+      player.skipNextReplacementStop = false;
+      await player.continuousSession?.stop();
+    }};
 }
 
 let shuttingDown = false;
@@ -2302,5 +2312,9 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
  
 discoveryNetwork = await detectDiscoveryNetwork();
 log('info', `DIAL/SSDP LAN: ${discoveryNetwork.interface} / ${discoveryNetwork.address}`);
-for (const def of receiverDefinitions) await fleet.launch(def);
-log('info', `DIAL online: ${fleet.running.size}/${receiverDefinitions.length}. Offline receivers retry independently.`);
+for (const def of receiverDefinitions) {
+  if (!def.isGroup && unavailable(def.initialState)) await fleet.hide(def,def.initialState);
+  else await fleet.launch(def);
+}
+fleet.watch(availabilityMonitor(receiverDefinitions, fleet, haRequest, log));
+log('info', `DIAL online: ${fleet.running.size}/${receiverDefinitions.length}. Unavailable hubs are monitored separately.`);

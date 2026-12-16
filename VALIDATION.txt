@@ -1,3 +1,8 @@
+1.0.45 validation
+
+- Clean npm ci, Node 24, 32 test scripts. Simulated unavailable startup, loss and recovery on the same DIAL port, communication failures, retry cancellation, fallback and shutdown. Existing discovery, playback and credential tests passed.
+- No deployment to Home Assistant or physical hub tests.
+
 1.0.44 validation
 
 - Clean npm ci, Node 24, 31 test scripts including migration, pairing, token recovery and shutdown.

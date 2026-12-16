@@ -1,5 +1,5 @@
 name: "M1S YouTube Cast Receiver"
-version: "1.0.44"
+version: "1.0.45"
 image: "ghcr.io/caiuspoputa-debug/m1s-youtube-cast-receiver"
 slug: "m1s_youtube_cast_receiver"
 description: >-

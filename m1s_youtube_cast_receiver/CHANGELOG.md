@@ -1,3 +1,11 @@
+## 1.0.45 — Disponibilitatea huburilor în Cast
+
+- Un player individual cu starea Home Assistant `unavailable` sau `unknown` rămâne ascuns la pornire. Numele și portul său rămân rezervate.
+- Add-on-ul verifică starea la fiecare 10 secunde. Retrage un receiver deja publicat după două citiri consecutive de indisponibilitate. O eroare de comunicare cu Home Assistant păstrează starea anterioară.
+- La prima citire validă după revenire se încearcă automat reconectarea. Nu este necesar un restart. Actualizarea listei pe telefon depinde și de memoria cache Cast.
+- `idle`, `off`, pauza și mute nu ascund un player disponibil. MP Group rămâne separat. Nu sunt necesare opțiuni noi.
+- Monitorizarea acoperă entitățile descoperite la pornire. Pentru o entitate nou instalată, repornește add-on-ul.
+
 ## 1.0.44 — Conectarea YouTube Lounge și actualizarea pe amd64
 
 - YouTube și YouTube Music folosesc fiecare câte o pereche de identificator și secret emisă de YouTube. Modificarea adaptează [propunerea upstream #12](https://github.com/patrickkfkan/yt-cast-receiver/pull/12).
