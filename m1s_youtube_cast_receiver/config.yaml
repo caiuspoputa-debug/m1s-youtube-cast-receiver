@@ -1,5 +1,5 @@
 name: "M1S YouTube Cast Receiver"
-version: "1.0.41"
+version: "1.0.42"
 slug: "m1s_youtube_cast_receiver"
 description: >-
   YouTube / YouTube Music continuous-stream receiver for Aqara M1S individual
@@ -34,7 +34,6 @@ options:
   auto_remove_individual_from_group: true
   auto_restore_individual_to_group: true
   auto_remove_group_delay_ms: 300
-  reset_cast_identity: false
   log_level: "info"
 schema:
   target_entity: str
@@ -51,6 +50,5 @@ schema:
   auto_remove_individual_from_group: bool
   auto_restore_individual_to_group: bool
   auto_remove_group_delay_ms: int
-  reset_cast_identity: bool
   log_level: "list(error|warn|info|debug)"
 

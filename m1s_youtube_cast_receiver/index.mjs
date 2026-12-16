@@ -16,7 +16,6 @@ import {
   friendlyNameOverride,
   parseFriendlyNameOverrides
 } from './friendly-names.mjs';
-import { resetCastIdentityOnce } from './reset-cast-identity.mjs';
 import { readFriendlyNameEntries } from './friendly-name-store.mjs';
 import { createFriendlyNameSettingsServer } from './friendly-name-settings.mjs';
 import {
@@ -62,7 +61,6 @@ function readOptions() {
 }
 
 const cfg = readOptions();
-const identityReset = resetCastIdentityOnce('/data', JSON.parse(fs.readFileSync(OPTIONS_PATH, 'utf8')).reset_cast_identity === true);
 const supervisorToken = process.env.SUPERVISOR_TOKEN;
 if (!supervisorToken) {
   throw new Error('SUPERVISOR_TOKEN is missing. Set homeassistant_api: true in config.yaml.');
@@ -92,8 +90,6 @@ function log(level, message, extra = '') {
   const suffix = extra ? ` ${extra}` : '';
   console.log(`[M1S-YT][${level.toUpperCase()}] ${message}${suffix}`);
 }
-
-if (identityReset) log('info', `Cast identity reset: ${identityReset.count} datastore(s) backed up.`);
 
 async function haRequest(apiPath, { method = 'GET', body } = {}) {
   const response = await fetch(`http://supervisor/core/api${apiPath}`, {
@@ -216,9 +212,6 @@ function scoreIncludeSwitch(mediaBase, switchBase) {
 function findIncludeSwitchForMediaPlayer(mediaEntityId, states) {
   const mediaBase = mediaBaseFromEntityId(mediaEntityId);
   const expectedEntityId = `switch.${mediaBase}${INCLUDE_SWITCH_SUFFIX}`;
-  const renamedSwitchId = `switch.grup_${mediaBase}`;
-  const renamedSwitch = (Array.isArray(states) ? states : []).find(state => String(state?.entity_id || "").toLowerCase() === renamedSwitchId);
-  if (renamedSwitch) return String(renamedSwitch.entity_id);
   const switchStates = (Array.isArray(states) ? states : []).filter((state) => {
     const entityId = String(state?.entity_id || '').toLowerCase();
     return entityId.startsWith('switch.') && entityId.endsWith(INCLUDE_SWITCH_SUFFIX);
@@ -2209,7 +2202,6 @@ await new Promise((resolve, reject) => {
 log('info', `Audio bridge listening on http://${streamHost}:${cfg.audioPort}`);
 
 const runtimeReceivers = [];
-let pendingReceiver = null;
 
 try {
   const discoveryNetwork = await detectDiscoveryNetwork();
@@ -2262,9 +2254,8 @@ try {
       pairing.on('error', (error) => log('warn', `[${def.name}] TV-code service error.`, error?.message || String(error)));
     }
 
-    pendingReceiver = { receiver, pairing };
+    log('info', `Starting receiver "${def.name}" on DIAL port ${def.port}`);
     await receiver.start();
-    pendingReceiver = null;
     runtimeReceivers.push({ def, receiver, pairing });
     log('info', `DIAL receiver started: "${def.name}" on port ${def.port}`);
 
@@ -2278,13 +2269,7 @@ try {
     try { item.pairing.stop(); } catch (_) {}
     try { await item.receiver.stop(); } catch (_) {}
   }
-  if (pendingReceiver) {
-    try { pendingReceiver.pairing.stop(); } catch (_) {}
-    try { await pendingReceiver.receiver.stop(); } catch (_) {}
-    pendingReceiver = null;
-  }
-  runtimeReceivers.length = 0;
-  log('warn', 'Cast startup failed; audio and Cast-name settings remain available. Restart manually to retry.');
+  process.exit(1);
 }
 
 async function shutdown(signal) {

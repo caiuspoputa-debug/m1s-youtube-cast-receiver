@@ -1,3 +1,21 @@
+## 1.0.42 — Reconectare YouTube și YouTube Music
+
+Baza este versiunea 1.0.39. Dacă la pornire lipsesc SID sau gsessionid,
+add-on-ul cere din nou un token după o secundă pentru aceeași identitate.
+Dacă eșecul se repetă cu o identitate salvată, după încă două secunde
+încearcă o identitate nouă doar pentru aplicația și receiverul afectat.
+Biblioteca salvează noua identitate după conectarea RPC. O asociere anterioară
+cu acea aplicație poate necesita reconectarea telefonului.
+
+Jurnalul arată numele receiverului și încercarea de recuperare. Erorile HTTP
+ale cererii de inițializare sunt raportate cu codul primit. Dacă încercările
+se epuizează, pornirea setului se oprește ca în 1.0.39.
+
+Înainte de actualizarea de la 1.0.41 elimină opțiunea reset_cast_identity
+din configurație dacă apare. Pentru individual_match folosește un singur filtru
+ca în 1.0.39. Lista de entități și identificarea switch.grup_<nume> din 1.0.40
+sunt specifice acelei ramuri.
+
 ## Volum inițial YouTube Music
 
 La începutul unei sesiuni Cast noi de YouTube Music, add-on-ul citește starea
@@ -142,7 +160,7 @@ With `auto_remove_individual_from_group: true`, an M1S selected directly can be 
 - `stream_host`: blank uses automatic LAN IPv4 detection.
 - `enable_tv_code`: enable manual TV pairing code for the group receiver.
 - `include_individual`: discover individual M1S media players.
-- `individual_match`: discovery text for individual players, or an exact comma-separated list (e.g. `bucatarie,living,balcon,camera_de_oaspeti,baie,dormitor`). Individual group switches may use `switch.grup_<player object ID>` or the legacy suffix.
+- `individual_match`: discovery text for individual players.
 - `max_receivers`: maximum number of receivers including the group.
 - `resume_interrupted_stream`: preserved 0.3.52 option.
 - `resume_interrupted_delay_ms`: preserved 0.3.52 option.
