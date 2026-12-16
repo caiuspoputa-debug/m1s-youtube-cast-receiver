@@ -19,15 +19,16 @@ RUN apk add --no-cache \
     && /opt/yt-dlp/bin/pip install --no-cache-dir --pre "yt-dlp[default]"
 
 WORKDIR /app
-COPY package.json /app/package.json
+COPY package.json package-lock.json /app/
 COPY patch-receiver.mjs next-navigation.mjs /app/
 COPY patch-music.mjs music-start.mjs /app/
 COPY patch-volume.mjs patch-discovery.mjs patch-dial-ipv4.mjs /app/
 COPY patch-selection.mjs patch-controls.mjs patch-wake-state.mjs /app/
 COPY patch-protocol-ack.mjs /app/
 COPY patch-discovery-identity.mjs /app/
-COPY receiver-startup.mjs patch-startup.mjs patch-queue-sync.mjs /app/
-RUN npm install --omit=dev --no-audit --no-fund
+COPY patch-secret.mjs patch-startup.mjs patch-queue-sync.mjs /app/
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY receiver-startup.mjs /app/
 COPY index.mjs /app/index.mjs
 COPY queue-handler.mjs /app/queue-handler.mjs
 COPY friendly-names.mjs /app/friendly-names.mjs

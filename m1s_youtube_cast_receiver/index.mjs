@@ -316,7 +316,7 @@ class JsonDataStore {
     this.data[key] = value;
     this.writeChain = this.writeChain.then(async () => {
       const tmp = `${this.file}.tmp`;
-      await fs.promises.writeFile(tmp, JSON.stringify(this.data), 'utf8');
+      await fs.promises.writeFile(tmp, JSON.stringify(this.data), {encoding:'utf8', mode:0o600});
       await fs.promises.rename(tmp, this.file);
     }).catch((error) => {
       log('warn', `Datastore write failed for ${this.file}.`, error.message);
@@ -2204,12 +2204,14 @@ await new Promise((resolve, reject) => {
 });
 log('info', `Audio bridge listening on http://${streamHost}:${cfg.audioPort}`);
 
+const receiverStores = new Map();
 let discoveryNetwork;
 async function startReceiver(def) {
     const player = new M1SPlayer(def);
     await initializeVolume(player);
     installQueueLogging(player);
 
+    if (!receiverStores.has(def.key)) receiverStores.set(def.key, new JsonDataStore(def.key));
     const receiver = new YouTubeCastReceiver(player, {
       app: {
         playlistRequestHandler: new SenderQueueHandler(),
@@ -2227,7 +2229,7 @@ async function startReceiver(def) {
         brand: 'Aqara / Home Assistant',
         model: 'SmartTV'
       },
-      dataStore: new JsonDataStore(def.key),
+      dataStore: receiverStores.get(def.key),
       logLevel: cfg.logLevel
     });
 
@@ -2272,14 +2274,21 @@ async function startReceiver(def) {
     return {def,receiver,pairing,player};
 }
 
+let shuttingDown = false;
 async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
   log('info', `Stopping (${signal})...`);
-  killAllAudio();
   fleet.stop();
-  for (const item of [...fleet.running.values()].reverse()) {
+  const deadline = setTimeout(() => process.exit(0), 15000);
+  deadline.unref();
+  await Promise.allSettled([...runtimePlayersByKey.values()].map(async player => {
+    await player.continuousSession?.stop();
+  }));
+  await Promise.allSettled([...fleet.running.values()].map(async item => {
     try { item.pairing.stop(); } catch (_) {}
-    try { await item.receiver.stop(); } catch (_) {}
-  }
+    await item.receiver.stop();
+  }));
   if (friendlyNameSettingsServer) {
     await new Promise((resolve) => friendlyNameSettingsServer.close(() => resolve()));
     friendlyNameSettingsServer = null;

@@ -39,7 +39,7 @@ function create() {
   const player = new Player();
   player.reset = async()=>{};
   const app = new App(player,{screenName:'MP',logger:{debug(){},warn(){},info(){},error(){}},
-    dataStore:{async get(key){return key==='app.pid'?'pid':{deviceId:key,screenId:'test'+key}},async set(k,v){writes.push([k,v])}}});
+    dataStore:{async get(key){return key==='app.pid'?'pid':{deviceId:key,screenIdSecret:'synthetic',screenId:'test'+key}},async set(k,v){writes.push([k,v])}}});
   return {player,app};
 }
 for (const theme of [music,yt]) {
@@ -88,7 +88,7 @@ try {
     const player = new Player();
     player.reset=async()=>{};
     const receiver = new Receiver(player,{device:{name:'MP fixture'},dial:{port:busy.address().port},
-      dataStore:{async get(k){return k==='app.pid'?'pid':{deviceId:k,screenId:k}},async set(){},setLogger(){}},
+      dataStore:{async get(k){return k==='app.pid'?'pid':{deviceId:k,screenIdSecret:'synthetic',screenId:k}},async set(){},setLogger(){}},
       logLevel:'none'});
     await receiver.start();
     return {player,receiver};

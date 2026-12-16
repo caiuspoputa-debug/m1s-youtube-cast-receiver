@@ -1,0 +1,70 @@
+name: Build and verify M1S image
+on:
+  workflow_dispatch:
+  push:
+    branches: ['image/**']
+    paths: ['m1s_youtube_cast_receiver/**', '.github/workflows/image.yml']
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: m1s-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: m1s_youtube_cast_receiver
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: m1s_youtube_cast_receiver/package-lock.json
+      - name: Validate release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx "version: \"$version\"" config.yaml
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          npm ci --no-audit --no-fund
+          node --check index.mjs
+          bash -n run.sh
+          npm test
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: m1s_youtube_cast_receiver
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            BUILD_VERSION=${{ env.VERSION }}
+            BUILD_ARCH=amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Check runtime
+        run: |
+          docker run --rm --entrypoint /bin/sh "$IMAGE:$VERSION" -ec '
+            node --check /app/index.mjs
+            node -e "import(\"yt-cast-receiver\")"
+            grep -q screenIdSecret node_modules/yt-cast-receiver/dist/lib/app/BindParams.js
+            test -x /run.sh
+            /opt/yt-dlp/bin/yt-dlp --version
+            ffmpeg -version'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish version
+        run: docker push "$IMAGE:$VERSION"

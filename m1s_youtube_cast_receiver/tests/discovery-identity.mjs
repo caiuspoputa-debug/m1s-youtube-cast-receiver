@@ -49,7 +49,7 @@ const channelCounts = new Map(), stored = new Map(), writes = [];
 const identities = new Map();
 const realSessions = [];
 for (const client of [C.CLIENTS.YT, C.CLIENTS.YTMUSIC]) {
-  stored.set(`mdxContext.${client.theme}`, { deviceId: `persisted-lounge-${client.theme}-fixture`, screenId: `different-screen-${client.theme}` });
+  stored.set(`mdxContext.${client.theme}`, { deviceId: `persisted-lounge-${client.theme}-fixture`, screenIdSecret: 'synthetic', screenId: `different-screen-${client.theme}` });
 }
 RPC.prototype.connect = async () => {};
 RPC.prototype.disconnect = async () => {};
