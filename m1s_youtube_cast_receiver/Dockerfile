@@ -26,7 +26,7 @@ COPY patch-volume.mjs patch-discovery.mjs patch-dial-ipv4.mjs /app/
 COPY patch-selection.mjs patch-controls.mjs patch-wake-state.mjs /app/
 COPY patch-protocol-ack.mjs /app/
 COPY patch-discovery-identity.mjs /app/
-COPY patch-queue-sync.mjs patch-lounge-start.mjs /app/
+COPY receiver-startup.mjs patch-startup.mjs patch-queue-sync.mjs /app/
 RUN npm install --omit=dev --no-audit --no-fund
 COPY index.mjs /app/index.mjs
 COPY queue-handler.mjs /app/queue-handler.mjs

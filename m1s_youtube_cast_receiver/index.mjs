@@ -415,7 +415,9 @@ function getMetadata(videoId) {
 }
 
 let streamSerial = 0;
+import { manageReceivers } from './receiver-startup.mjs';
 const runtimePlayersByKey = new Map();
+const fleet = manageReceivers(startReceiver,log);
 let receiverDefinitions = [];
 let receiverDefinitionsByKey = new Map();
 
@@ -932,9 +934,10 @@ const audioServer = http.createServer((req, res) => {
   if (parsed.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
-      ok: true,
+      ok: fleet.running.size > 0,
+      online: fleet.running.size,
       architecture: 'continuous_pcm_session',
-      receivers: receiverDefinitions.map((item) => ({ name: item.name, entity_id: item.entityId, port: item.port }))
+      receivers: receiverDefinitions.map((item) => ({ name: item.name, entity_id: item.entityId, port: item.port, ...(fleet.states.get(item.key) || {status:"waiting"}) }))
     }));
     return;
   }
@@ -2201,16 +2204,11 @@ await new Promise((resolve, reject) => {
 });
 log('info', `Audio bridge listening on http://${streamHost}:${cfg.audioPort}`);
 
-const runtimeReceivers = [];
-
-try {
-  const discoveryNetwork = await detectDiscoveryNetwork();
-  log('info', `DIAL/SSDP LAN: ${discoveryNetwork.interface} / ${discoveryNetwork.address}`);
-  for (const def of receiverDefinitions) {
+let discoveryNetwork;
+async function startReceiver(def) {
     const player = new M1SPlayer(def);
     await initializeVolume(player);
     installQueueLogging(player);
-    runtimePlayersByKey.set(def.key, player);
 
     const receiver = new YouTubeCastReceiver(player, {
       app: {
@@ -2255,27 +2253,30 @@ try {
     }
 
     log('info', `Starting receiver "${def.name}" on DIAL port ${def.port}`);
-    await receiver.start();
-    runtimeReceivers.push({ def, receiver, pairing });
-    log('info', `DIAL receiver started: "${def.name}" on port ${def.port}`);
-
-    if (cfg.enableTvCode && def.isGroup) pairing.start();
-  }
-
-  log('info', 'Open YouTube/YouTube Music on Android and press Cast.');
-} catch (error) {
-  log('error', 'Failed to start receiver set.', error?.stack || error?.message || String(error));
-  for (const item of runtimeReceivers.reverse()) {
-    try { item.pairing.stop(); } catch (_) {}
-    try { await item.receiver.stop(); } catch (_) {}
-  }
-  process.exit(1);
+    runtimePlayersByKey.set(def.key, player);
+    try {
+      await receiver.start();
+    } catch (error) {
+      runtimePlayersByKey.delete(def.key);
+      throw error;
+    }
+    receiver.once('terminate', () => runtimePlayersByKey.delete(def.key));
+    log('info', `DIAL receiver started: "${def.name}" on port ${def.port}`, player.castClients);
+    if (cfg.enableTvCode && def.isGroup) {
+      const startPairing = () => {
+        try { pairing.start(); } catch (error) { log('warn', 'TV pairing unavailable',error.message); }
+      };
+      if (player.castClients?.YT === 'ready') startPairing();
+      else player.once('castYTRecovered', startPairing);
+    }
+    return {def,receiver,pairing,player};
 }
 
 async function shutdown(signal) {
   log('info', `Stopping (${signal})...`);
   killAllAudio();
-  for (const item of runtimeReceivers.reverse()) {
+  fleet.stop();
+  for (const item of [...fleet.running.values()].reverse()) {
     try { item.pairing.stop(); } catch (_) {}
     try { await item.receiver.stop(); } catch (_) {}
   }
@@ -2289,3 +2290,8 @@ async function shutdown(signal) {
 
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
+ 
+discoveryNetwork = await detectDiscoveryNetwork();
+log('info', `DIAL/SSDP LAN: ${discoveryNetwork.interface} / ${discoveryNetwork.address}`);
+for (const def of receiverDefinitions) await fleet.launch(def);
+log('info', `DIAL online: ${fleet.running.size}/${receiverDefinitions.length}. Offline receivers retry independently.`);

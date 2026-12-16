@@ -1,20 +1,17 @@
-## 1.0.42 — Reconectare YouTube și YouTube Music
+## 1.0.43 — Pornire independentă a receiverelor
 
-Baza este versiunea 1.0.39. Dacă la pornire lipsesc SID sau gsessionid,
-add-on-ul cere din nou un token după o secundă pentru aceeași identitate.
-Dacă eșecul se repetă cu o identitate salvată, după încă două secunde
-încearcă o identitate nouă doar pentru aplicația și receiverul afectat.
-Biblioteca salvează noua identitate după conectarea RPC. O asociere anterioară
-cu acea aplicație poate necesita reconectarea telefonului.
+Bază 1.0.39. Dacă YouTube sau YouTube Music refuză conectarea la pornire,
+cealaltă sesiune poate continua. La HTTP 403, add-on-ul cere din nou un
+token pentru aceeași identitate la următoarea încercare. Dacă ambele
+sesiuni eșuează sau portul DIAL este ocupat, celelalte playere pornesc.
+Reîncercările automate încep după 60–75 secunde, apoi intervalul se dublează
+până la aproximativ 15 minute. Un Retry-After mai lung are prioritate.
+Un refuz permanent al serviciului poate împiedica în continuare conectarea.
 
-Jurnalul arată numele receiverului și încercarea de recuperare. Erorile HTTP
-ale cererii de inițializare sunt raportate cu codul primit. Dacă încercările
-se epuizează, pornirea setului se oprește ca în 1.0.39.
-
-Înainte de actualizarea de la 1.0.41 elimină opțiunea reset_cast_identity
-din configurație dacă apare. Pentru individual_match folosește un singur filtru
-ca în 1.0.39. Lista de entități și identificarea switch.grup_<nume> din 1.0.40
-sunt specifice acelei ramuri.
+Nu sunt necesare opțiuni noi. Pe portul audio, /health indică receiverele
+DIAL pornite și stările YT și YTMUSIC. Un receiver online poate avea o
+singură sesiune disponibilă. Verificați în jurnal mesajele de recuperare.
+Redarea, coada, volumul și finalul piesei păstrează logica din 1.0.39.
 
 ## 1.0.39 — Coperta, poziția și volumul inițial în YouTube Music
 
