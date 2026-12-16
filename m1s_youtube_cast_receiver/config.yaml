@@ -1,5 +1,6 @@
 name: "M1S YouTube Cast Receiver"
 version: "1.0.44"
+image: "ghcr.io/caiuspoputa-debug/m1s-youtube-cast-receiver"
 slug: "m1s_youtube_cast_receiver"
 description: >-
   YouTube / YouTube Music continuous-stream receiver for Aqara M1S individual

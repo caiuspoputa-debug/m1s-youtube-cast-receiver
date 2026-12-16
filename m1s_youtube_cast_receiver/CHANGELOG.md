@@ -1,3 +1,11 @@
+## 1.0.44 — Conectarea YouTube Lounge și actualizarea pe amd64
+
+- YouTube și YouTube Music folosesc fiecare câte o pereche de identificator și secret emisă de YouTube. Modificarea adaptează [propunerea upstream #12](https://github.com/patrickkfkan/yt-cast-receiver/pull/12).
+- La prima conectare, add-on-ul păstrează identificatorul dispozitivului și înlocuiește identificatorul de ecran vechi după conectarea reușită. Dacă e nevoie, selectează din nou receiverul în Cast. Nu este necesară ștergerea datelor.
+- Sesiunile se pot recupera separat. La oprire se închid fluxurile audio active și se anulează reîncercările.
+- Redarea continuă, coada, sfârșitul piesei și reglarea volumului păstrează logica din 1.0.39.
+- GitHub Actions construiește și verifică imaginea pentru amd64. Configurația Home Assistant folosește eticheta versiunii la descărcarea din GHCR.
+
 ## 1.0.43 — Pornire independentă a receiverelor
 
 Bază 1.0.39. Dacă YouTube sau YouTube Music refuză conectarea la pornire,

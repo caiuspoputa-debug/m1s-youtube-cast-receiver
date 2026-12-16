@@ -1,3 +1,9 @@
+1.0.44 validation
+
+- Clean npm ci, Node 24, 31 test scripts including migration, pairing, token recovery and shutdown.
+- Direct temporary Lounge sessions from the development PC, without playback or HA data. YouTube and YouTube Music returned HTTP 403 at initial bind on 1.0.43 and HTTP 200 on 1.0.44. Both new RPC connections opened.
+- Playback on physical hubs, group synchronization and installation time require device validation.
+
 1.0.38 validation
 
 - Tablet YTM and MP Cezara reproduced missing artwork and a zero-length
