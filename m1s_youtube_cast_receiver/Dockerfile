@@ -28,7 +28,7 @@ COPY patch-protocol-ack.mjs /app/
 COPY patch-discovery-identity.mjs /app/
 COPY patch-queue-sync.mjs /app/
 RUN npm install --omit=dev --no-audit --no-fund
-COPY index.mjs /app/index.mjs
+COPY index.mjs reset-cast-identity.mjs /app/
 COPY queue-handler.mjs /app/queue-handler.mjs
 COPY friendly-names.mjs /app/friendly-names.mjs
 COPY friendly-name-store.mjs /app/friendly-name-store.mjs

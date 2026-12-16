@@ -1,3 +1,9 @@
+## 1.0.41 — Reset identitate Cast și diagnostic
+
+- Reset opțional, o singură dată per activare, cu backup al fișierelor ytcr; numele rămân intacte.
+- Eșecul inițializării nu închide intenționat serverul de configurare; repornirea manuală reîncearcă.
+- Nu reprezintă o remediere confirmată a protocolului Lounge.
+
 ## 1.0.40 — Compatibilitate entități redenumite
 
 - Listă explicită de media playere, separată prin virgule, în individual_match.
