@@ -212,6 +212,9 @@ function scoreIncludeSwitch(mediaBase, switchBase) {
 function findIncludeSwitchForMediaPlayer(mediaEntityId, states) {
   const mediaBase = mediaBaseFromEntityId(mediaEntityId);
   const expectedEntityId = `switch.${mediaBase}${INCLUDE_SWITCH_SUFFIX}`;
+  const renamedSwitchId = `switch.grup_${mediaBase}`;
+  const renamedSwitch = (Array.isArray(states) ? states : []).find(state => String(state?.entity_id || "").toLowerCase() === renamedSwitchId);
+  if (renamedSwitch) return String(renamedSwitch.entity_id);
   const switchStates = (Array.isArray(states) ? states : []).filter((state) => {
     const entityId = String(state?.entity_id || '').toLowerCase();
     return entityId.startsWith('switch.') && entityId.endsWith(INCLUDE_SWITCH_SUFFIX);
@@ -1505,7 +1508,6 @@ class M1SPlayer extends Player {
       this.sessionRelinquished = false;
       this.startOwnershipMonitor();
 
-      await this.applyInitialMusicVolume(prepared, session);
       const firstPcmAt = await session.waitTrackOutputStart(trackGeneration);
       this.assertCurrentPlay(prepared, session);
       log('info', `[TIMING][START] [${this.definition.name}] session=${serial} first_pcm_ms=${firstPcmAt - diagnosticStartAt} observed_ms=${Date.now() - diagnosticStartAt}`);
@@ -2044,7 +2046,9 @@ class M1SPlayer extends Player {
     const level = Math.min(100, Math.max(0, Number(volume?.level) || 0));
     try {
       await haService(this.definition.entityId, 'volume_set', { volume_level: level / 100 });
-      // Regular volume commands preserve the mute controlled by Home Assistant.
+      // Never change mute from the Cast path. In this installation mute is a
+      // per-member Home Assistant setting controlled by that member's tile.
+      // Read it back so the phone sees the authoritative HA value.
       let muted = this.volume.muted;
       try {
         const state = await haRequest(`/states/${encodeURIComponent(this.definition.entityId)}`);
@@ -2060,39 +2064,6 @@ class M1SPlayer extends Player {
     }
   }
 
-  async applyInitialMusicVolume(prepared, session) {
-    if (!this.musicSenderActive || this.definition.isGroup) return;
-    const entityId = this.definition.entityId;
-    const statePath = `/states/${encodeURIComponent(entityId)}`;
-    const level = 2;
-    const volumeLevel = level / 100;
-    const operation = Promise.resolve(this.phoneVolumeQueue).catch(() => false).then(async () => {
-      try {
-        this.assertCurrentPlay(prepared, session);
-        const state = await haRequest(statePath);
-        this.assertCurrentPlay(prepared, session);
-        if (state?.attributes?.is_volume_muted !== true) return;
-
-        await haService(entityId, 'volume_set', { volume_level: volumeLevel });
-        this.assertCurrentPlay(prepared, session);
-        const adjusted = await haRequest(statePath);
-        this.assertCurrentPlay(prepared, session);
-        // Confirm the low level before removing mute.
-        if (adjusted?.attributes?.is_volume_muted !== true || adjusted.attributes.volume_level !== volumeLevel) return;
-        await haService(entityId, 'volume_mute', { is_volume_muted: false });
-        this.assertCurrentPlay(prepared, session);
-        this.volume = { level, muted: false };
-        log('info', `[${this.definition.name}] New YouTube Music session started at ${level}% from mute.`);
-      } catch (error) {
-        if (error?.code === 'M1S_SOURCE_CANCELLED') throw error;
-        log('warn', `[${this.definition.name}] Could not apply initial YouTube Music volume.`, error?.message || String(error));
-      }
-    });
-    this.phoneVolumeQueue = operation;
-    try { await operation; }
-    finally { if (this.phoneVolumeQueue === operation) this.phoneVolumeQueue = null; }
-  }
-
   async doGetVolume() {
     return this.volume;
   }
@@ -2102,11 +2073,6 @@ class M1SPlayer extends Player {
   }
 
   async doGetDuration() {
-    if (this.status === Constants.PLAYER_STATUSES.LOADING && this.queue.current?.id !== this.currentVideoId) {
-      // The selected clip is already in the queue, while the decoder still
-      // points at the previous clip. Leave duration unknown until it catches up.
-      return 0;
-    }
     if (Number.isFinite(this.duration) && this.duration > 0) return this.duration;
     // The playback extractor may already have the info even when the separate
     // background metadata request is slow or fails.

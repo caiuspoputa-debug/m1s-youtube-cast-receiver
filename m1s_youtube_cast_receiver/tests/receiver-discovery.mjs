@@ -29,3 +29,9 @@ assert.equal(individualReceiverMatches(router, 'router_192_168_0_221'), true);
 assert.equal(individualReceiverMatches(coordinator, 'router_192_168_0_221'), false);
 
 console.log('Receiver discovery tests passed for coordinator, router and custom filters.');
+
+const selected = 'bucatarie,living,balcon,camera_de_oaspeti,baie,dormitor';
+for (const name of selected.split(',')) assert.equal(individualReceiverMatches({entity_id: `media_player.${name}`}, selected), true);
+assert.equal(individualReceiverMatches(unrelated, selected), false);
+assert.equal(individualReceiverMatches(router, 'media_player.'), true);
+console.log('Exact comma-separated entity list tests passed.');
