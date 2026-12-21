@@ -19,9 +19,9 @@ fi
 legacy_individual_match='aqara_m1s_zigbee_router'
 current_individual_match="$(bashio::config 'individual_match' '')"
 if [[ "${current_individual_match}" == "${legacy_individual_match}" ]]; then
-  bashio::log.info "Expanding individual receiver discovery to include the M1S coordinator."
+  bashio::log.info "Migrating the default filter for M1S audio routers."
   if ! bashio::addon.option 'individual_match' 'aqara_m1s_zigbee'; then
-    bashio::log.warning "Could not persist the expanded individual_match option; runtime discovery will still include the coordinator."
+    bashio::log.warning "Could not persist the expanded individual_match option; runtime discovery will still use the M1S audio registry."
   fi
 fi
 

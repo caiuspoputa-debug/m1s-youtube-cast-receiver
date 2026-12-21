@@ -1,3 +1,33 @@
+## 1.0.47 — Asocieri pe hub și notificări în Home Assistant
+
+În **Nume Cast M1S** vezi grupul și huburile audio cunoscute de MP Group, inclusiv cele care nu pot fi publicate în Cast. Prefixul MP rămâne fix. Coordonatorul Zigbee dedicat nu este player audio.
+
+### Cum corectezi un hub
+
+1. Caută numele și IP-ul din notificarea Home Assistant. Verifică **Entitate media player** și **Comutator de grup**.
+2. Lasă câmpul gol pentru Auto sau scrie ID-ul complet, ID-ul fără domeniu ori un nume HA exact și unic. La mai multe variante, alege ID-ul corect. Ambele entități trebuie să aparțină înregistrării M1S a hubului.
+3. Salvează după încheierea sesiunii Cast și a restabilirii grupului. O asociere manuală incorectă anulează salvarea întregului formular. Poți păstra câmpul de nume gol. Salvarea modifică doar configurația add-on-ului. Lista Cast se actualizează automat, iar telefonul poate păstra lista veche în cache câteva momente.
+
+Dacă două verificări succesive găsesc o asociere greșită, lipsă sau ambiguă, add-on-ul creează o notificare persistentă în HA pentru hubul respectiv. Aceasta indică numele, IP-ul, câmpurile afectate și, când există, ID-ul configurat și variantele verificate. Add-on-ul actualizează aceeași notificare la schimbarea problemei și o retrage când ambele asocieri sunt valide. O indisponibilitate temporară a unui hub cunoscut nu generează o alertă de asociere. Verificarea periodică are un interval de 10 secunde. Notificările apar în Home Assistant, fără configurarea unui serviciu mobil.
+
+### Ce face bifa Activ
+
+- Un player debifat este ascuns și nu primește redare individuală din acest add-on. Bifa de pe rândul grupului controlează separat publicarea grupului.
+- Când pornești grupul din YouTube sau YouTube Music, huburile debifate care sunt încă selectate în HA ies temporar. Cele deja scoase din grup rămân așa. Grupul are nevoie de cel puțin un hub activ disponibil. Dacă ieșirea unui hub debifat nu poate fi confirmată, pornirea se anulează pentru a evita redarea accidentală.
+- La Stop, add-on-ul readaugă numai huburile scoase de el, după verificarea sursei, selecției, stării și a ultimei modificări a comutatorului. O intervenție manuală, o sursă nouă, un sunet prioritar sau un Stop eșuat pot lăsa un hub în afara grupului. Verifică selecția în HA în aceste cazuri. Dacă readaugi manual un hub debifat în timpul redării grupului Cast, add-on-ul cere oprirea propriului flux pentru a proteja acel hub.
+
+### Redarea individuală
+
+Pentru o sesiune individuală, opțiunile `auto_remove_individual_from_group` și `auto_restore_individual_to_group` rămân independente. Cu desprinderea dezactivată, un hub selectat trebuie separat în HA înainte de Play. Pentru huburile debifate în Cast, excluderea temporară la redarea grupului și revenirea sigură se aplică separat de aceste două opțiuni.
+
+După confirmarea ieșirii din MP Group, add-on-ul așteaptă `auto_remove_group_delay_ms` (implicit 300 ms) și verifică din nou apartenența înainte de redare. Pauza, reluarea, derularea și schimbarea pieselor folosesc același flux audio. La repornire, add-on-ul verifică operațiile întrerupte din jurnalul local. Dacă nu mai poate confirma că sursa și comutatorul îi aparțin, lasă selecția curentă din HA.
+
+Detectarea folosește registrul HA al integrării `aqara_m1s_zigbee_router` și atributul `member_diagnostics_by_entry_id` al grupului. Filtrul implicit include și playere redenumite. Filtrele explicite separate prin virgulă restrâng doar lista playerelor individuale M1S verificate. Comutatorul Auto are ID standard sau numele original terminat în „Include in M1S Media Group” împreună cu pictograma `mdi:speaker-multiple`. O alegere manuală nu se mută automat pe o altă entitate.
+
+Datele din `/data/cast-hubs.json`, `/data/cast-membership.json` și `/data/cast-notices.json` sunt locale. Păstrează-le private. Versiunea a fost testată cu date HA simulate. Home Assistant descarcă imaginea amd64 din GHCR la actualizare.
+
+## Istoricul versiunilor
+
 ## 1.0.46 — Filtre multiple pentru playerele individuale
 
 Opțiunea `individual_match` acceptă și o listă de valori separate prin virgulă. Exemplu pentru șase camere:

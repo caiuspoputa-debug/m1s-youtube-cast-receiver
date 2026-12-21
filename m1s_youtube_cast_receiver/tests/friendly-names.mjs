@@ -48,7 +48,7 @@ assert.equal(
 assert.equal(friendlyNameOverride(overrides, 'media_player.missing'), '');
 
 const index = fs.readFileSync(new URL('../index.mjs', import.meta.url),'utf8');
-const receiverFunction = index.slice(index.indexOf('function receiverNameFromState('), index.indexOf('const INCLUDE_SWITCH_SUFFIX'));
+const receiverFunction = index.slice(index.indexOf('function receiverNameFromState('), index.indexOf('const catalog = createCatalog'));
 const context = vm.createContext({cfg:{individualFriendlyNames:new Map()},castFriendlyName,detectedReceiverName,friendlyNameOverride});
 vm.runInContext(receiverFunction,context);
 const entity_id = 'media_player.aqara_m1s_zigbee_router_bucatarie_192_168_0_210_media_player';

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ro">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nume Cast M1S</title>
+<style>
+  :root{font:15px/1.45 system-ui,sans-serif;color:#14263d;background:#f7f7f9;--line:#dce1e7;--card:white;--muted:#536881;--accent:#11785d;--warn:#ac390a;--fill:#f0f2f5}
+  *{box-sizing:border-box}
+  body{margin:0}
+  main{max-width:1220px;margin:auto;padding:20px}
+  h1{font-size:23px;margin:0 0 6px}
+  p{margin:0 0 18px;font-size:14px;color:var(--muted)}
+  #names{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  article{display:grid;grid-template-columns:minmax(0,.78fr) repeat(2,minmax(0,1fr)) auto;gap:18px;align-items:center;padding:17px 20px}
+  article+article{border-top:1px solid var(--line)}
+  .group .name{grid-column:span 2}
+  .info,.field{min-width:0;overflow-wrap:anywhere}
+  strong{display:block;font-size:16px;font-weight:600}
+  small,code{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+  .field label{display:block;font-weight:550;font-size:13px;margin-bottom:6px}
+  .name{display:flex;margin-top:7px}
+  .group .name{margin:0}
+  .prefix{display:grid;place-items:center;background:var(--fill);font-weight:700;border-radius:7px 0 0 7px;border:1px solid var(--line);border-right:0;width:54px}
+  input,button{font:inherit;color:inherit}
+  input[type=text]{min-width:0;width:100%;height:46px;background:var(--card);border-radius:7px;border:1px solid var(--line);padding:0 11px;font:13px ui-monospace,monospace}
+  input::placeholder{color:var(--muted);opacity:.9}
+  .name input[type=text]{border-radius:0 7px 7px 0;font:inherit}
+  input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .check{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:550}
+  input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+  .error{color:var(--warn)}
+  footer{position:sticky;bottom:0;background:#f7f7f9;display:flex;gap:10px;padding:13px 0;align-items:center}
+  #status{margin-right:auto;font-size:13px}
+  button{border:1px solid var(--line);background:var(--card);padding:11px 16px;border-radius:8px;font-weight:600;cursor:pointer}
+  #save{background:var(--accent);color:white;border-color:transparent}
+  button:disabled{opacity:.5;cursor:default}
+  @media(max-width:900px){article{grid-template-columns:minmax(0,1fr) auto;gap:12px}.field,.group .name{grid-column:1/-1}.check{grid-row:1;grid-column:2}.group .name{grid-column:1/-1}}
+  @media(max-width:540px){main{padding:10px}article{padding:14px}footer{flex-wrap:wrap}#status{width:100%}}
+  @media(prefers-color-scheme:dark){:root{color:#ebf1fa;background:#131820;--line:#394554;--card:#1d2632;--muted:#b3c2d4;--accent:#158364;--warn:#ffb98a;--fill:#293443}footer{background:#131820}}
+</style>
+<main>
+<h1>Nume Cast M1S</h1>
+<p>Prefixul MP este fix. Lasă ID-urile goale pentru detectare automată. Poți introduce și un ID scurt sau un nume HA unic.</p>
+<p>Debifează „Activ” pentru a ascunde un player din YouTube și YouTube Music. La redarea grupului, huburile debifate ies temporar din grup. După Stop revin doar cele scoase de Cast, dacă între timp selecția și sursa au rămas neschimbate.</p>
+<section id="names"></section>
+<footer><span id="status" role="status"></span><button id="reload">Reîncarcă</button><button id="save" disabled>Salvează</button></footer>
+</main>
+<script>
+  const root = document.getElementById('names');
+  const message = document.getElementById('status');
+  const save = document.getElementById('save');
+  const reload = document.getElementById('reload');
+  const endpoint = window.location.pathname.replace(/\/+$/,'') + '/api/names';
+  let revision, controls, busy, saving;
+  function element(tag,cls='',text='') {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = text;
+    return node;
+  }
+  function input(value,label) {
+    const node = element('input');
+    node.type = 'text';
+    node.value = value;
+    node.setAttribute('aria-label',label);
+    node.disabled = busy;
+    node.addEventListener('input',() => { if (!saving && !busy) save.disabled = false; });
+    return node;
+  }
+  function render(model) {
+    revision = model.revision;
+    busy = model.busy;
+    root.replaceChildren();
+    controls = model.items.map((row,index) => {
+      const line = element('article', row.isGroup ? 'group' : '');
+      const info = element('div','info');
+      info.append(element('strong','',row.title));
+      if (row.isGroup) {
+        info.append(element('code','',row.entityId),element('small','',row.count+' huburi selectate în HA'));
+      } else {
+        const status = row.priority ? 'Sunet prioritar' : row.online ? 'Disponibil' : 'Indisponibil';
+        info.append(element('small','',status+' · '+(row.selected?'în grup':'în afara grupului')+' · '+row.host));
+        if (row.error && !row.playerInfo.error && !row.switchInfo.error) info.append(element('small','error',row.error));
+        if (!row.matches && row.entityId) info.append(element('small','','Exclus de filtrul Cast'));
+      }
+      line.append(info);
+      const name = input(row.name,'Nume Cast pentru '+row.title);
+      name.maxLength = 64;
+      name.placeholder = row.suggested;
+      const nameField = element('div','name');
+      nameField.append(element('span','prefix','MP'),name);
+      (row.isGroup ? line : info).append(nameField);
+      const refs = {entry:row.entry,name};
+      if (!row.isGroup) for (const [key,label] of [['player','Entitate media player'],['switch','Comutator de grup']]) {
+        const detail = row[key+'Info'];
+        const field = element('div','field');
+        const id = key+'-'+index;
+        const caption = element('label','',label);
+        caption.htmlFor = id;
+        const box = refs[key] = input(row[key],label+' pentru '+row.title);
+        box.id = id;
+        box.placeholder = detail.auto || 'Alege o entitate';
+        box.title = row[key] || detail.auto || '';
+        const list = element('datalist');
+        list.id = 'list-'+id;
+        box.setAttribute('list',list.id);
+        for (const c of detail.choices.filter(c => c.ok)) {
+          const option = element('option');
+          option.value = c.id;
+          option.label = c.name;
+          list.append(option);
+        }
+        const hint = element('small',detail.error?'error':'',detail.error || (row[key]?'Ales manual':'Detectat automat'));
+        box.addEventListener('input',() => {
+          hint.className = '';
+          hint.textContent = box.value.trim() ? 'Se verifică la salvare' : (detail.auto || 'Detectare automată');
+        });
+        field.append(caption,box,list,hint);
+        line.append(field);
+      }
+      const check = element('label','check');
+      refs.active = input('','Activ pentru '+row.title);
+      refs.active.type = 'checkbox';
+      refs.active.checked = row.active;
+      check.append(refs.active,element('span','','Activ'));
+      line.append(check);
+      root.append(line);
+      return refs;
+    });
+  }
+  async function update(post) {
+    if (saving) return;
+    saving = true;
+    save.disabled = reload.disabled = true;
+    root.inert = true;
+    message.className = '';
+    message.textContent = post ? 'Se salvează…' : 'Se încarcă…';
+    try {
+      const options = {cache:'no-store'};
+      if (post) {
+        const items = controls.map(r => ({entry:r.entry,name:r.name.value,active:r.active.checked,
+          player:r.player?.value || '',switch:r.switch?.value || ''}));
+        Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,items})});
+      }
+      const response = await fetch(endpoint,options);
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      render(result);
+      message.textContent = busy ? 'Sesiune sau restabilire în curs. Reîncarcă după Stop.' :
+        post ? 'Salvat. Lista Cast se actualizează.' : controls.length === 2 ? '1 hub detectat' : (controls.length-1)+' huburi detectate';
+    } catch (error) {
+      message.className = 'error';
+      message.textContent = error.message;
+      save.disabled = !controls || busy;
+    } finally { root.inert = false; saving = reload.disabled = false; }
+  }
+  reload.addEventListener('click',() => update(false));
+  save.addEventListener('click',() => update(true));
+  update(false);
+</script>
+</html>

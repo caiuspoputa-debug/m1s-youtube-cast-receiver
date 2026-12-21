@@ -25,6 +25,7 @@ player.currentVideoId = 'abcdefghi01';
 player.playGeneration = 4;
 player.continuousSession = { active: true, url: 'http://host/stream/test/7.wav' };
 player.ownsTarget = true;
+player.targetStillOwnedByYoutube = async () => true;
 player.title = 'Artist - Track';
 player.artist = 'Artist';
 player.channel = 'YouTube Music';

@@ -1,3 +1,12 @@
+## 1.0.47 — Configurare pe hub și notificări HA
+
+- Detectare după înregistrarea M1S și diagnosticul grupului. Funcționează și cu ID-uri complet redenumite.
+- Nume Cast M1S include cele două asocieri manuale sau automate, sugestii și bifa Activ pe fiecare rând.
+- Notificarea persistentă identifică hubul și câmpul cu probleme, se actualizează fără duplicate și se retrage după corectare.
+- La redarea grupului, huburile debifate anterior selectate ies temporar și revin după un Stop confirmat, dacă intervenția este încă sigură.
+- La redarea individuală, confirmarea ieșirii din grup precede Play. Sesiunea continuă, volumul fin și pornirea din mute la 2% pentru YTM se păstrează.
+- Verificări suplimentare pentru schimbarea sursei, intervenții manuale, comenzi anulate și repornirea add-on-ului.
+
 ## 1.0.46 — Filtre multiple pentru playerele individuale
 
 Opțiunea `individual_match` acceptă și o listă de valori separate prin virgulă. Exemplu pentru șase camere:

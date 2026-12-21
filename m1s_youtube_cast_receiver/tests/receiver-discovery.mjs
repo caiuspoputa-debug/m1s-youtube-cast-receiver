@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { fixture } from './ha-fixture.mjs';
 
 import {
   DEFAULT_INDIVIDUAL_MATCH,
@@ -42,25 +42,30 @@ assert(!individualReceiverMatches(unrelated, ', ,'));
 assert(!individualReceiverMatches(unrelated, '.*, [tv]'));
 assert(individualReceiverMatches(coordinator, '  '));
 
-// Exercise the actual discovery function, including domain, group and port rules.
-const source = fs.readFileSync(new URL('../index.mjs', import.meta.url), 'utf8');
-const body = source.slice(source.indexOf('async function discoverReceiverDefinitions()'), source.indexOf('class JsonDataStore'));
-const discover = new Function('cfg','haRequest','individualReceiverMatches','receiverNameFromState','safeKey','findIncludeSwitchForMediaPlayer',
-  body + '\nreturn discoverReceiverDefinitions();');
-async function find(rows, filter, options={}) {
-  const cfg = {deviceName:'MP Group',dialPort:8099,targetEntity:'media_player.m1s_media_group',
-    maxReceivers:16,includeIndividual:true,individualMatch:normalizeIndividualMatch(filter),...options};
-  return discover(cfg,async()=>rows,individualReceiverMatches,s=>s.attributes.friendly_name,k=>k,()=>null);
-}
-const rows = [...players,{entity_id:'switch.baie'}, {entity_id:'media_player.m1s_media_group',attributes:{friendly_name:'Living'}},
-  {entity_id:'media_player.hol',attributes:{friendly_name:'Hol'}}];
-const found = await find(rows, rooms);
+// Registry membership comes before the optional name filter.
+const f = fixture([...rooms.split(','),'hol']);
+f.states.push(coordinator,router,unrelated);
+f.registry.push({entity_id:coordinator.entity_id,config_entry_id:'non-audio',platform:'aqara_m1s_zigbee_router'});
+f.cfg.individualMatch=rooms;
+const found=await f.defs();
 assert.equal(found.length,7);
 assert.deepEqual(found.map(r=>r.port),[8099,8100,8101,8102,8103,8104,8105]);
-assert.deepEqual(await find(rows,rooms+',BAIE, ,camera_de_oaspeti,'),found);
-assert.equal((await find(rows,rooms,{includeIndividual:false})).length,1);
-assert.equal((await find(rows,rooms,{maxReceivers:3})).length,3);
-const old = [coordinator,router,unrelated];
-assert.deepEqual(await find(old,'aqara_m1s_zigbee_router'),await find(old,DEFAULT_INDIVIDUAL_MATCH));
-assert.equal((await find(old,DEFAULT_INDIVIDUAL_MATCH)).length,3);
-console.log('PASS: six comma-separated filters, single/legacy filters, no duplicates, group, ports and limits');
+f.cfg.individualMatch+=',BAIE, ,camera_de_oaspeti,';
+assert.deepEqual(await f.defs(),found);
+f.cfg.includeIndividual=false;
+assert.equal((await f.defs()).length,1);
+f.cfg.includeIndividual=true;
+f.cfg.maxReceivers=3;
+assert.equal((await f.defs()).length,3);
+f.cfg.maxReceivers=16;
+f.cfg.individualMatch=DEFAULT_INDIVIDUAL_MATCH;
+assert.equal((await f.defs()).length,8);
+f.hubs[1].rp.disabled_by='user';
+f.hubs[2].rs.disabled_by='integration';
+f.hubs[3].member.state='offline';
+f.hubs[4].member.state='playing_sound';
+f.hubs[5].player.state='unavailable';
+f.hubs[6].rp.platform='other';
+assert.equal((await f.defs()).length,2);
+assert.equal((await f.catalog.settings()).items.length,8);
+console.log('PASS: registry filters, no coordinator, disabled, unavailable, priority, comma filters, ports and limits');

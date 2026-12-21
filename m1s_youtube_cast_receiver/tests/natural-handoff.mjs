@@ -63,8 +63,8 @@ async function fixture({ count = 3, lead = 2500, autoplay = false } = {}) {
   p.targetStillOwnedByYoutube = async () => true;
   p.waitForPendingGroupSenderRestore = async () => {};
   p.scheduleHomeAssistantMetadata = () => {};
-  p.waitUntilTargetStopped = async () => true;
-  p.restoreIndividualGroupAfterStop = async () => {};
+  p.plan = {};
+  p.guard = {end:async () => {services.push('media_stop');return true;}};
   const session = new Session(p, 1);
   p.continuousSession = session;
   session.transportLeadMs = lead;

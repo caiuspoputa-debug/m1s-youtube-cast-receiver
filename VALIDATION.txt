@@ -1,3 +1,14 @@
+1.0.47 — Local validation
+
+Base 1.0.46, upstream 112a01722c84c925e3d40376e2c4b989d0d70697.
+Node 24.16.0. 36 test scripts with simulated HA, local Ingress HTTP and pinned yt-cast-receiver 2.1.0.
+The fixtures include the six renamed switches, unrelated player and switch names, registry and HA state changes,
+manual/automatic association persistence, stale saves, rejection of foreign entries, persistent notification
+creation, deduplication and dismissal, confirmed group departure, protected restoration, restart, source takeover,
+cancellation, Stop failure, multiple senders and temporary exclusion of inactive group members.
+Checks cover the existing audio timeline, navigation, volume, metadata, discovery, 403 handling and shutdown.
+No production HA or equipment access. No installation or live playback test on HA. Image validation runs separately in GitHub Actions.
+
 1.0.46 validation
 
 - Clean npm ci, Node 24, 32 test scripts passed. Six individual entities plus the group in simulated discovery. Checked whitespace, case, duplicate and blank terms, default and legacy matches, disabled individuals and receiver limits.

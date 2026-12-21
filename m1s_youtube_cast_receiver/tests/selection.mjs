@@ -80,8 +80,8 @@ async function fixture(clientKey) {
   player.targetStillOwnedByYoutube = async () => true;
   player.waitForPendingGroupSenderRestore = async () => {};
   player.scheduleHomeAssistantMetadata = () => {};
-  player.waitUntilTargetStopped = async () => true;
-  player.restoreIndividualGroupAfterStop = async () => {};
+  player.plan = {};
+  player.guard = {end:async () => {services.push('media_stop');return true;}};
   const session = new Session(player, 17);
   session._decodeTrack = async () => {};
   session.transportLeadMs = 0;

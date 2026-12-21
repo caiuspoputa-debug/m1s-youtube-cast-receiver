@@ -18,10 +18,10 @@ import {
 } from './friendly-names.mjs';
 import { readFriendlyNameEntries } from './friendly-name-store.mjs';
 import { createFriendlyNameSettingsServer } from './friendly-name-settings.mjs';
-import {
-  individualReceiverMatches,
-  normalizeIndividualMatch
-} from './receiver-discovery.mjs';
+import { normalizeIndividualMatch } from './receiver-discovery.mjs';
+import { createCatalog, haRegistry } from './hub-catalog.mjs';
+import { createNotices } from './association-notices.mjs';
+import { createMembership } from './membership.mjs';
 const SenderQueueHandler = createQueueHandler(DefaultPlaylistRequestHandler, Constants.AUTOPLAY_MODES.ENABLED);
 
 const OPTIONS_PATH = '/data/options.json';
@@ -39,6 +39,7 @@ function readOptions() {
   ]);
   return {
     targetEntity,
+    defaultDeviceName: raw.device_name || 'Group',
     deviceName: castFriendlyName(
       friendlyNameOverride(individualFriendlyNames, targetEntity)
         || raw.device_name
@@ -93,7 +94,7 @@ function log(level, message, extra = '') {
 
 async function haRequest(apiPath, { method = 'GET', body, signal } = {}) {
   const response = await fetch(`http://supervisor/core/api${apiPath}`, {
-    method, signal,
+    method, signal: signal || AbortSignal.timeout(apiPath.startsWith('/services/') ? 30000 : 7500),
     headers: {
       Authorization: `Bearer ${supervisorToken}`,
       'Content-Type': 'application/json'
@@ -119,14 +120,6 @@ async function haService(targetEntity, service, data = {}) {
   return haDomainService('media_player', service, { entity_id: targetEntity, ...data });
 }
 
-async function switchTurnOff(entityId) {
-  return haDomainService('switch', 'turn_off', { entity_id: entityId });
-}
-
-async function switchTurnOn(entityId) {
-  return haDomainService('switch', 'turn_on', { entity_id: entityId });
-}
-
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
 }
@@ -141,11 +134,11 @@ function safeKey(value) {
   return key.slice(0, 80) || 'receiver';
 }
 
-function receiverNameFromState(state) {
+function receiverNameFromState(state, detectedOnly = false) {
   const attrs = state?.attributes || {};
   const entityId = String(state?.entity_id || '');
   const configuredName = friendlyNameOverride(cfg.individualFriendlyNames, entityId);
-  if (configuredName) return castFriendlyName(configuredName, entityId);
+  if (!detectedOnly && configuredName) return castFriendlyName(configuredName, entityId);
 
   let value = String(attrs.friendly_name || '');
   value = value
@@ -168,125 +161,28 @@ function receiverNameFromState(state) {
   return castFriendlyName(pretty);
 }
 
-const INCLUDE_SWITCH_SUFFIX = '_include_in_m1s_media_group';
-const GENERIC_ENTITY_TOKENS = new Set([
-  'aqara', 'm1s', 'zigbee', 'router', 'media', 'player', 'radio',
-  'include', 'in', 'group', 'si', 'de'
-]);
-
-function mediaBaseFromEntityId(entityId) {
-  return String(entityId || '')
-    .toLowerCase()
-    .replace(/^media_player\./, '')
-    .replace(/_(media_player|radio)$/i, '');
-}
-
-function includeSwitchBaseFromEntityId(entityId) {
-  return String(entityId || '')
-    .toLowerCase()
-    .replace(/^switch\./, '')
-    .replace(new RegExp(`${INCLUDE_SWITCH_SUFFIX}$`, 'i'), '');
-}
-
-function meaningfulEntityTokens(value) {
-  return String(value || '')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1 && !GENERIC_ENTITY_TOKENS.has(token));
-}
-
-function scoreIncludeSwitch(mediaBase, switchBase) {
-  if (!mediaBase || !switchBase) return 0;
-  if (switchBase === mediaBase) return 1000;
-  if (switchBase.includes(mediaBase) || mediaBase.includes(switchBase)) return 500;
-
-  const mediaTokens = meaningfulEntityTokens(mediaBase);
-  const switchTokens = new Set(meaningfulEntityTokens(switchBase));
-  let score = 0;
-  for (const token of mediaTokens) {
-    if (switchTokens.has(token)) score += 10;
-  }
-  return score;
-}
-
-function findIncludeSwitchForMediaPlayer(mediaEntityId, states) {
-  const mediaBase = mediaBaseFromEntityId(mediaEntityId);
-  const expectedEntityId = `switch.${mediaBase}${INCLUDE_SWITCH_SUFFIX}`;
-  const switchStates = (Array.isArray(states) ? states : []).filter((state) => {
-    const entityId = String(state?.entity_id || '').toLowerCase();
-    return entityId.startsWith('switch.') && entityId.endsWith(INCLUDE_SWITCH_SUFFIX);
-  });
-
-  const exact = switchStates.find((state) => String(state.entity_id).toLowerCase() === expectedEntityId);
-  if (exact) return String(exact.entity_id);
-
-  const ranked = switchStates
-    .map((state) => ({
-      entityId: String(state.entity_id),
-      score: scoreIncludeSwitch(mediaBase, includeSwitchBaseFromEntityId(state.entity_id))
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId));
-
-  if (!ranked.length) return null;
-  if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
-    log('debug', `Ambiguous include switch for ${mediaEntityId}; leaving auto-remove disabled for this receiver.`);
-    return null;
-  }
-  return ranked[0].entityId;
-}
+const catalog = createCatalog({
+  cfg, displayName: state => receiverNameFromState(state,true),
+  load: async () => {
+    const [registry,states] = await Promise.all([haRegistry(haRequest,supervisorToken),haRequest('/states')]);
+    return {registry,states};
+  },
+  busy: () => membership.busy() || [...runtimePlayersByKey.values()].some(p => p.pendingPlay ||
+    p.opening || p.closing || p.selecting || p.continuousSession?.active)
+});
+const notifyAssociations = createNotices({service:haDomainService,log});
+const membership = createMembership({catalog,cfg,service:haDomainService,log});
 
 async function discoverReceiverDefinitions() {
-  const defs = [{
-    key: 'group',
-    entityId: cfg.targetEntity,
-    name: cfg.deviceName,
-    port: cfg.dialPort,
-    isGroup: true
-  }];
-
-  if (!cfg.includeIndividual || defs.length >= cfg.maxReceivers) return defs;
-
-  let states;
   try {
-    states = await haRequest('/states');
+    await membership.recover();
+    const model = await catalog.snapshot();
+    void notifyAssociations(model).catch(error => log('warn','Notificări HA',error.message));
+    return catalog.definitions(model,safeKey,true);
   } catch (error) {
-    log('warn', 'Could not discover individual M1S media players; group receiver only.', error.message);
-    return defs;
+    log('warn','M1S discovery postponed.', error.message);
+    return receiverDefinitions;
   }
-
-  const candidates = (Array.isArray(states) ? states : [])
-    .filter((state) => {
-      const entityId = String(state?.entity_id || '');
-      if (!entityId.startsWith('media_player.')) return false;
-      if (entityId === cfg.targetEntity) return false;
-      return individualReceiverMatches(state, cfg.individualMatch);
-    })
-    .sort((a, b) => receiverNameFromState(a).localeCompare(receiverNameFromState(b)));
-
-  const usedNames = new Set([cfg.deviceName.toLowerCase()]);
-  let index = 1;
-  for (const state of candidates) {
-    if (defs.length >= cfg.maxReceivers) break;
-    const entityId = String(state.entity_id);
-    let name = receiverNameFromState(state);
-    if (usedNames.has(name.toLowerCase())) {
-      name = `${name} ${index}`;
-    }
-    usedNames.add(name.toLowerCase());
-    defs.push({
-      key: safeKey(entityId.replace(/^media_player\./, '')),
-      entityId,
-      name,
-      initialState: state.state,
-      port: cfg.dialPort + index,
-      isGroup: false,
-      includeSwitchEntity: findIncludeSwitchForMediaPlayer(entityId, states)
-    });
-    index += 1;
-  }
-
-  return defs;
 }
 
 class JsonDataStore {
@@ -415,13 +311,13 @@ function getMetadata(videoId) {
   return promise;
 }
 
-let streamSerial = 0;
-import { availabilityMonitor, unavailable } from './availability.mjs';
+let streamSerial = Date.now();
+import { unavailable } from './availability.mjs';
 import { manageReceivers } from './receiver-startup.mjs';
 const runtimePlayersByKey = new Map();
 const fleet = manageReceivers(startReceiver,log);
 let receiverDefinitions = [];
-let receiverDefinitionsByKey = new Map();
+
 
 const PCM_RATE = 32000;
 const PCM_CHANNELS = 1;
@@ -969,8 +865,10 @@ const audioServer = http.createServer((req, res) => {
 });
 
 class M1SPlayer extends Player {
-  constructor(definition) {
+  constructor(definition,guard) {
     super();
+    this.guard = guard;
+    this.selecting = 0;
     this.definition = definition;
     this.currentVideo = null;
     this.currentVideoId = null;
@@ -1009,11 +907,6 @@ class M1SPlayer extends Player {
     this.progressPublishing = false;
     this.nextSourcePreparer = null;
     this.nextPreparedCandidateId = null;
-
-    // Exact v0.3.7 individual-group session memory. Capture once before the
-    // first automatic removal and never overwrite it on next/seek/resume.
-    this.groupMembershipCaptured = false;
-    this.wasInGroupBeforeYoutube = false;
 
     // Ownership guard: once HA switches to Radio / another source, the old
     // YT/YTM session may no longer control that media_player.
@@ -1173,9 +1066,14 @@ class M1SPlayer extends Player {
       && candidate.continuousSession?.active
     );
     if (!matchingPlayers.length) return;
+    const originals = new Map(matchingPlayers.map(p => [p,p.continuousSession]));
 
     const restoreWork = async () => {
       for (const candidate of matchingPlayers) {
+        if (candidate.sessionSenderId !== senderId || candidate.continuousSession !== originals.get(candidate)
+            || !candidate.continuousSession?.active || !this.connectedSenderIds.has(senderId)
+            || [...candidate.connectedSenderIds].some(id => id !== senderId)
+            || this.retired || candidate.retired) continue;
         // This rule is intentionally ONLY Individual -> Group for the SAME
         // sender. Individual -> Individual is left untouched, and sessions
         // owned by a different phone/sender are never stopped here.
@@ -1215,6 +1113,7 @@ class M1SPlayer extends Player {
       }
     }
     return {
+      attributes: attrs,
       state: String(state?.state || '').toLowerCase(),
       mediaId: String(attrs.media_content_id || attrs.media_content_url || attrs.last_media_id || ''),
       transportStartedSerial: Number(attrs.ytm_transport_started_serial),
@@ -1235,7 +1134,14 @@ class M1SPlayer extends Player {
         try {
           const expectedPath = this.expectedStreamPath();
           const snapshot = await this.readTargetPlaybackState();
-          if (expectedPath && snapshot.mediaId && !snapshot.mediaId.includes(expectedPath)) {
+          if (token.cancelled || !expectedPath) return;
+          const disabled = this.definition.isGroup && this.guard.forbidden(snapshot.attributes);
+          if (disabled) {
+            log('warn','An inactive hub was added manually. Stopping the Cast group.');
+            await this.stop();
+            return;
+          }
+          if (snapshot.mediaId && snapshot.mediaId !== this.continuousSession?.url) {
             await this.relinquishToExternalSource('HA source changed away from continuous YT/YTM session');
             return;
           }
@@ -1256,29 +1162,8 @@ class M1SPlayer extends Player {
 
   async targetStillOwnedByYoutube() {
     if (!this.ownsTarget || this.sessionRelinquished) return false;
-    const expectedPath = this.expectedStreamPath();
-    if (!expectedPath) return this.ownsTarget;
-    try {
-      const snapshot = await this.readTargetPlaybackState();
-      if (snapshot.mediaId && !snapshot.mediaId.includes(expectedPath)) return false;
-      return true;
-    } catch (_) {
-      return this.ownsTarget;
-    }
-  }
-
-  async waitUntilTargetStopped(expectedPath, timeoutMs = 3000) {
-    const deadline = Date.now() + Math.max(100, timeoutMs);
-    while (Date.now() < deadline) {
-      try {
-        const snapshot = await this.readTargetPlaybackState();
-        const active = snapshot.state === 'playing' || snapshot.state === 'buffering';
-        if (!active) return true;
-        if (expectedPath && snapshot.mediaId && !snapshot.mediaId.includes(expectedPath)) return true;
-      } catch (_) {}
-      await sleep(75);
-    }
-    return false;
+    const plan = this.plan;
+    return !!plan && !this.closing && await this.guard.owned(plan) && this.plan === plan && !this.closing;
   }
 
   async waitForTransportStarted(serial, timeoutMs = 15000) {
@@ -1338,75 +1223,8 @@ class M1SPlayer extends Player {
     }
   }
 
-  async captureGroupMembershipForYoutubeSession() {
-    if (this.groupMembershipCaptured || this.definition.isGroup || !this.definition.includeSwitchEntity) return;
-    this.groupMembershipCaptured = true;
-    this.wasInGroupBeforeYoutube = false;
-    const switchEntity = this.definition.includeSwitchEntity;
-    try {
-      const state = await haRequest(`/states/${encodeURIComponent(switchEntity)}`);
-      this.wasInGroupBeforeYoutube = String(state?.state || '').toLowerCase() === 'on';
-      log('info', `[${this.definition.name}] Group membership before YouTube session: ${this.wasInGroupBeforeYoutube ? 'in group' : 'outside group'}.`, switchEntity);
-    } catch (error) {
-      log('warn', `[${this.definition.name}] Could not read group membership before YouTube session; automatic restore will be skipped.`, error?.message || String(error));
-    }
-  }
-
-  async ensureIndividualReadyForPlayback() {
-    if (!cfg.autoRemoveIndividualFromGroup || this.definition.isGroup || !this.definition.includeSwitchEntity) return;
-    await this.captureGroupMembershipForYoutubeSession();
-    try {
-      log('info', `[${this.definition.name}] Removing individual player from M1S group before YT/YTM session.`, this.definition.includeSwitchEntity);
-      await switchTurnOff(this.definition.includeSwitchEntity);
-      await sleep(cfg.autoRemoveGroupDelayMs);
-    } catch (error) {
-      log('warn', `[${this.definition.name}] Could not remove player from M1S group before playback.`, error?.message || String(error));
-    }
-  }
-
-  async restoreIndividualGroupAfterStop(allowRestore = true) {
-    const shouldRestore = allowRestore
-      && cfg.autoRestoreIndividualToGroup
-      && !this.definition.isGroup
-      && Boolean(this.definition.includeSwitchEntity)
-      && this.groupMembershipCaptured
-      && this.wasInGroupBeforeYoutube;
-    const switchEntity = this.definition.includeSwitchEntity;
-    this.groupMembershipCaptured = false;
-    this.wasInGroupBeforeYoutube = false;
-    if (!shouldRestore) return;
-    try {
-      log('info', `[${this.definition.name}] Restoring individual player to M1S group after YT/YTM Stop.`, switchEntity);
-      await switchTurnOn(switchEntity);
-    } catch (error) {
-      log('warn', `[${this.definition.name}] Could not restore player to M1S group after Stop.`, error?.message || String(error));
-    }
-  }
-
-  async ensureInitialGroupCleanStart() {
-    if (!this.definition.isGroup) return true;
-    const expectedPath = this.expectedStreamPath();
-    let lastError = null;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      try {
-        await haService(this.definition.entityId, 'media_stop');
-        const stopped = await this.waitUntilTargetStopped(expectedPath);
-        if (!stopped) throw new Error('group did not reach stopped state before YT/YTM session start');
-        await sleep(500);
-        log('debug', `[${this.definition.name}] One-time clean group STOP confirmed before continuous YT/YTM session.`);
-        return true;
-      } catch (error) {
-        lastError = error;
-        log(attempt < 3 ? 'warn' : 'error', `[${this.definition.name}] Initial group STOP attempt ${attempt}/3 failed.`, error?.message || String(error));
-        if (attempt < 3) await sleep(180 * attempt);
-      }
-    }
-    log('error', `[${this.definition.name}] Refusing YT/YTM session without a clean initial group boundary.`, lastError?.message || 'unknown error');
-    return false;
-  }
-
   assertCurrentPlay(prepared, session = null) {
-    if (prepared.generation === this.playGeneration && !this.sessionRelinquished && !this.paused
+    if (!this.retired && prepared.generation === this.playGeneration && !this.sessionRelinquished && !this.paused
         && (!session || (this.continuousSession === session && session.active))) return;
     const error = new Error('play request superseded or stopped');
     error.code = 'M1S_SOURCE_CANCELLED';
@@ -1474,42 +1292,47 @@ class M1SPlayer extends Player {
     await this.waitForPendingGroupSenderRestore();
     this.assertCurrentPlay(prepared);
     log('info', `[TIMING][START] [${this.definition.name}] video=${prepared.id} group_restore_done_ms=${Date.now() - diagnosticStartAt}`);
-    await this.ensureIndividualReadyForPlayback();
+    if (this.closing) await this.closing;
+    if (this.opening) await this.opening.catch(() => {});
     this.assertCurrentPlay(prepared);
-    log('info', `[TIMING][START] [${this.definition.name}] video=${prepared.id} individual_ready_ms=${Date.now() - diagnosticStartAt}`);
-    const groupReady = await this.ensureInitialGroupCleanStart();
-    this.assertCurrentPlay(prepared);
-    if (!groupReady) return false;
-    log('info', `[TIMING][START] [${this.definition.name}] video=${prepared.id} group_ready_ms=${Date.now() - diagnosticStartAt}`);
-
+    if (this.ownsTarget && this.continuousSession?.active) return this.switchTrackInsideSession(prepared);
     const serial = nextStreamSerial();
-    const session = new ContinuousAudioSession(this, serial);
-    this.continuousSession = session;
-    const trackGeneration = await session.queueTrack(prepared.id, prepared.position, { append: false });
-
-    log('info', `[${this.definition.name}] Starting ONE continuous YT/YTM transport.`, `session=${serial}`);
-    try {
-      const diagnosticHaAt = Date.now();
-      await haService(this.definition.entityId, 'play_media', {
-        media_content_id: session.url,
-        media_content_type: 'music',
-        extra: {
-          title: this.title,
-          m1s_youtube_cast_receiver: true,
-          m1s_youtube_continuous_session: true,
-          video_id: prepared.id,
-          stream_serial: serial
+    let session,trackGeneration;
+    const diagnosticHaAt = Date.now();
+    const open = async () => {
+      const current = () => this.assertCurrentPlay(prepared,session);
+      const plan = await this.guard.begin(this.definition,current);
+      this.plan = plan;
+      try {
+        current();
+        session = new ContinuousAudioSession(this,serial);
+        this.continuousSession = session;
+        trackGeneration = await session.queueTrack(prepared.id,prepared.position,{append:false});
+        current();
+        await this.guard.play(plan,{
+          media_content_id: session.url,
+          media_content_type: 'music',
+          extra: {title:this.title, m1s_youtube_cast_receiver:true,
+            m1s_youtube_continuous_session:true, video_id:prepared.id, stream_serial:serial}
+        },current);
+        this.ownsTarget = true;
+        this.startOwnershipMonitor();
+      } catch (error) {
+        try { await this.guard.end(plan); }
+        finally {
+          this.plan = null;
+          this.continuousSession = null;
+          await session?.stop();
         }
-      });
+        throw error;
+      }
+    };
+    try {
+      const work = this.opening = open();
+      try { await work; }
+      finally { if (this.opening === work) this.opening = null; }
       log('info', `[TIMING][START] [${this.definition.name}] session=${serial} ha_play_media_ms=${Date.now() - diagnosticHaAt}`);
-      // A newer request may already use this transport while HA replies. Only
-      // clean up an abandoned session, never the transport the newer play owns.
-      if (this.continuousSession !== session) await session.stop();
-      this.assertCurrentPlay(prepared, session);
-      this.ownsTarget = true;
-      this.sessionRelinquished = false;
-      this.startOwnershipMonitor();
-
+      this.assertCurrentPlay(prepared,session);
       await this.applyInitialMusicVolume(prepared, session);
       const firstPcmAt = await session.waitTrackOutputStart(trackGeneration);
       this.assertCurrentPlay(prepared, session);
@@ -1540,15 +1363,10 @@ class M1SPlayer extends Player {
       // A newer seek/track or an explicit pause/stop owns the session now.
       // Do not close its transport or publish a failure for the old request.
       if (error?.code === 'M1S_SOURCE_CANCELLED') throw error;
-      this.assertCurrentPlay(prepared, session);
-      log('info', `[TIMING][START] [${this.definition.name}] session=${serial} failed_after_ms=${Date.now() - diagnosticStartAt} error=${error?.message || String(error)}`);
-      log('error', `[${this.definition.name}] Continuous HA session start failed.`, error?.message || String(error));
-      await session.stop();
-      if (this.continuousSession === session) {
-        this.continuousSession = null;
-        this.ownsTarget = false;
-      }
-      if (!this.musicSenderActive) this.ownsTarget = false;
+      this.assertCurrentPlay(prepared);
+      log('error','[' + this.definition.name + '] Continuous HA session start failed.',error.message);
+      if (this.plan && this.continuousSession === session) await this.doStop();
+      this.sessionSenderId = null;
       return false;
     }
   }
@@ -1617,6 +1435,7 @@ class M1SPlayer extends Player {
     if (!session?.active || !this.ownsTarget || this.sessionRelinquished
         || generation !== this.playGeneration || videoId !== this.currentVideoId) return false;
     try {
+      if (!(await this.targetStillOwnedByYoutube()) || session !== this.continuousSession || generation !== this.playGeneration) return false;
       await haDomainService('aqara_m1s_zigbee_router', 'update_media_metadata', {
         entity_id: this.definition.entityId,
         expected_media_content_id: session.url,
@@ -1640,6 +1459,8 @@ class M1SPlayer extends Player {
   }
 
   async playSelected(video, position, AID) {
+    if (this.retired) return false;
+    this.selecting++;
     this.invalidateNaturalHandoff();
     // The queue may already point at the successor. Never send its ID with
     // the previous track's end position/duration in the LOADING snapshot.
@@ -1660,6 +1481,7 @@ class M1SPlayer extends Player {
       if (error?.code === 'M1S_SOURCE_CANCELLED') return false;
       throw error;
     } finally {
+      this.selecting--;
       this.skipNextReplacementStop = false;
     }
   }
@@ -1929,43 +1751,45 @@ class M1SPlayer extends Player {
   }
 
   async doStop() {
+    if (this.closing) return this.closing;
     this.invalidateNaturalHandoff();
     if (this.metadataPublishTimer) clearTimeout(this.metadataPublishTimer);
     this.metadataPublishTimer = null;
     this.metadataPublishedGeneration = 0;
     this.stopProgressUpdates();
-    const session = this.continuousSession;
-    const expectedPath = this.expectedStreamPath();
-    const stillOwned = await this.targetStillOwnedByYoutube();
-    const externalTakeover = this.sessionRelinquished || !stillOwned;
-
     this.stopOwnershipMonitor();
-    this.playGeneration += 1;
+    this.playGeneration++;
+    this.closing = this.closeTransport();
+    try { return await this.closing; }
+    finally { this.closing = null; }
+  }
+
+  async closeTransport() {
+    if (this.opening) await this.opening.catch(() => {});
+    this.stopOwnershipMonitor();
+    const session = this.continuousSession;
+    const plan = this.plan;
+    this.ownsTarget = false;
     this.basePosition = 0;
     this.startedAt = null;
     this.paused = false;
-    this.continuousSession = null;
-
-    if (session) await session.stop();
-
-    let stopped = true;
-    if (!externalTakeover) {
-      try {
-        await haService(this.definition.entityId, 'media_stop');
-        await this.waitUntilTargetStopped(expectedPath);
-        log('info', `[${this.definition.name}] Continuous YT/YTM session stopped.`);
-      } catch (error) {
-        stopped = false;
-        log('error', `[${this.definition.name}] Stop failed.`, error.message);
-      }
-    } else {
-      log('info', `[${this.definition.name}] YT/YTM session closed locally; newer HA source left untouched.`);
+    try {
+      if (!plan) return true;
+      const ok = await this.guard.end(plan,this.sessionRelinquished);
+      return ok || this.sessionRelinquished;
+    } finally {
+      this.plan = null;
+      this.sessionSenderId = null;
+      this.continuousSession = null;
+      await session?.stop();
     }
+  }
 
-    this.ownsTarget = false;
-    await this.restoreIndividualGroupAfterStop(!externalTakeover);
-    this.sessionSenderId = null;
-    return stopped;
+  async retire() {
+    this.retired = true;
+    this.playRequestEpoch++;
+    this.skipNextReplacementStop = false;
+    await this.doStop();
   }
 
   async seek(position, AID) {
@@ -2011,10 +1835,12 @@ class M1SPlayer extends Player {
   }
 
   async setPhoneVolume(volume, AID) {
+    const requestedPlan = this.plan;
     // Only the Cast phone command path uses adaptive steps. Absolute volume
     // calls and the HA integration slider retain their existing behavior.
     const operation = Promise.resolve(this.phoneVolumeQueue).catch(() => false).then(async () => {
       const current = await this.getVolume();
+      if (requestedPlan !== this.plan || this.retired || this.closing) return false;
       const requested = Number(volume?.level);
       let level = current.level;
       if (Number.isFinite(requested)) {
@@ -2042,10 +1868,7 @@ class M1SPlayer extends Player {
   }
 
   async doSetVolume(volume) {
-    if (this.currentVideo && (this.sessionRelinquished || !(await this.targetStillOwnedByYoutube()))) {
-      await this.relinquishToExternalSource('Volume command ignored because HA is playing another source');
-      return false;
-    }
+    if (this.retired || !(await this.targetStillOwnedByYoutube())) return false;
     const level = Math.min(100, Math.max(0, Number(volume?.level) || 0));
     try {
       await haService(this.definition.entityId, 'volume_set', { volume_level: level / 100 });
@@ -2068,19 +1891,18 @@ class M1SPlayer extends Player {
   async applyInitialMusicVolume(prepared, session) {
     if (!this.musicSenderActive || this.definition.isGroup) return;
     const entityId = this.definition.entityId;
-    const statePath = `/states/${encodeURIComponent(entityId)}`;
     const level = 2;
     const volumeLevel = level / 100;
     const operation = Promise.resolve(this.phoneVolumeQueue).catch(() => false).then(async () => {
       try {
         this.assertCurrentPlay(prepared, session);
-        const state = await haRequest(statePath);
+        const state = await this.guard.owned(this.plan,true);
         this.assertCurrentPlay(prepared, session);
         if (state?.attributes?.is_volume_muted !== true) return;
 
         await haService(entityId, 'volume_set', { volume_level: volumeLevel });
         this.assertCurrentPlay(prepared, session);
-        const adjusted = await haRequest(statePath);
+        const adjusted = await this.guard.owned(this.plan,true);
         this.assertCurrentPlay(prepared, session);
         // Confirm the low level before removing mute.
         if (adjusted?.attributes?.is_volume_muted !== true || adjusted.attributes.volume_level !== volumeLevel) return;
@@ -2177,7 +1999,7 @@ function installQueueLogging(player) {
 }
 
 receiverDefinitions = await discoverReceiverDefinitions();
-receiverDefinitionsByKey = new Map(receiverDefinitions.map((item) => [item.key, item]));
+
 
 log('info', `Discovered ${receiverDefinitions.length} Cast receiver(s).`);
 for (const def of receiverDefinitions) {
@@ -2185,10 +2007,61 @@ for (const def of receiverDefinitions) {
   log('info', `Receiver: "${def.name}"`, `${def.entityId} DIAL:${def.port}${switchInfo}`);
 }
 
+const unavailableOnce = new Set();
+let refreshActive = false;
+let refreshAgain = false;
+let discoveryReady = false;
+async function refreshReceivers() {
+  if (refreshActive || !discoveryReady) { refreshAgain = true; return; }
+  refreshActive = true;
+  try {
+    const next = await discoverReceiverDefinitions();
+    if (shuttingDown || next === receiverDefinitions) { unavailableOnce.clear(); return; }
+    const same = (d,n) => d.key === n.key && d.entry === n.entry && d.entityId === n.entityId &&
+      d.name === n.name && d.includeSwitchEntity === n.includeSwitchEntity;
+    const taken = new Set([cfg.dialPort]);
+    for (const previous of receiverDefinitions) {
+      const unavailableHub = next.find(d => d.entry === previous.entry && d.entityId === previous.entityId && unavailable(d.initialState));
+      if (unavailableHub) unavailableHub.name = previous.name;
+      const kept = next.find(d => same(previous,d));
+      if (kept) {
+        kept.port = previous.port;
+        taken.add(kept.port);
+      } else {
+        unavailableOnce.delete(previous.key);
+        await fleet.hide(previous,'disabled, unavailable or changed');
+      }
+    }
+    for (const d of next) {
+      if (!d.isGroup && !receiverDefinitions.some(old => same(old,d))) {
+        d.port = cfg.dialPort + 1;
+        while (taken.has(d.port)) d.port++;
+        taken.add(d.port);
+      }
+    }
+    receiverDefinitions = next;
+    for (const d of next) {
+      if (!d.isGroup && unavailable(d.initialState)) {
+        if (unavailableOnce.has(d.key) || !fleet.running.has(d.key)) await fleet.hide(d,'unavailable');
+        unavailableOnce.add(d.key);
+        continue;
+      }
+      unavailableOnce.delete(d.key);
+      if (fleet.states.get(d.key)?.status === 'hidden') await fleet.restore(d);
+      else await fleet.launch(d);
+    }
+  } catch (error) {
+    log('warn','Cast discovery failed.',error.message);
+  } finally {
+    refreshActive = false;
+    if (refreshAgain) { refreshAgain = false; void refreshReceivers(); }
+  }
+}
+
 let friendlyNameSettingsServer = null;
 try {
   friendlyNameSettingsServer = createFriendlyNameSettingsServer({
-    getDefinitions: () => receiverDefinitions,
+    catalog, onSaved: () => void refreshReceivers(),
     logger: log
   });
   await new Promise((resolve, reject) => {
@@ -2211,7 +2084,7 @@ log('info', `Audio bridge listening on http://${streamHost}:${cfg.audioPort}`);
 const receiverStores = new Map();
 let discoveryNetwork;
 async function startReceiver(def) {
-    const player = new M1SPlayer(def);
+    const player = new M1SPlayer(def,membership);
     const currentState = await initializeVolume(player);
     if (!def.isGroup && (!currentState || unavailable(currentState))) return null;
     installQueueLogging(player);
@@ -2267,7 +2140,12 @@ async function startReceiver(def) {
       runtimePlayersByKey.delete(def.key);
       throw error;
     }
-    receiver.once('terminate', () => runtimePlayersByKey.delete(def.key));
+    receiver.once('terminate', () => {
+      if (runtimePlayersByKey.get(def.key) === player) {
+        runtimePlayersByKey.delete(def.key);
+        void player.retire().catch(e => log('warn','Receiver cleanup failed.',e.message));
+      }
+    });
     log('info', `DIAL receiver started: "${def.name}" on port ${def.port}`, player.castClients);
     if (cfg.enableTvCode && def.isGroup) {
       const startPairing = () => {
@@ -2278,9 +2156,7 @@ async function startReceiver(def) {
     }
     return {def,receiver,pairing,player,async retire() {
       if (runtimePlayersByKey.get(def.key) === player) runtimePlayersByKey.delete(def.key);
-      player.sessionRelinquished = true;
-      player.skipNextReplacementStop = false;
-      await player.continuousSession?.stop();
+      await player.retire();
     }};
 }
 
@@ -2293,7 +2169,7 @@ async function shutdown(signal) {
   const deadline = setTimeout(() => process.exit(0), 15000);
   deadline.unref();
   await Promise.allSettled([...runtimePlayersByKey.values()].map(async player => {
-    await player.continuousSession?.stop();
+    await player.retire();
   }));
   await Promise.allSettled([...fleet.running.values()].map(async item => {
     try { item.pairing.stop(); } catch (_) {}
@@ -2316,5 +2192,12 @@ for (const def of receiverDefinitions) {
   if (!def.isGroup && unavailable(def.initialState)) await fleet.hide(def,def.initialState);
   else await fleet.launch(def);
 }
-fleet.watch(availabilityMonitor(receiverDefinitions, fleet, haRequest, log));
+fleet.watch({
+  start() {
+    discoveryReady = true;
+    this.timer = setInterval(refreshReceivers,10000);
+    if (refreshAgain) { refreshAgain = false; void refreshReceivers(); }
+  },
+  stop() { clearInterval(this.timer); }
+});
 log('info', `DIAL online: ${fleet.running.size}/${receiverDefinitions.length}. Unavailable hubs are monitored separately.`);

@@ -43,6 +43,7 @@ const player = new M1SPlayer({
   name: 'Bucataria de vara',
   entityId: 'media_player.bucataria_de_vara'
 });
+player.targetStillOwnedByYoutube = async () => true;
 player.volume = { level: 6, muted: true };
 
 await player.doSetVolume({ level: 7, muted: false });
@@ -65,8 +66,8 @@ function newStarter({ music = true, group = false } = {}) {
   starter.musicSenderActive = music;
   starter.prepareVideo = async (video, position) => ({ id: video.id, position, generation: ++starter.playGeneration });
   starter.waitForPendingGroupSenderRestore = async () => {};
-  starter.ensureIndividualReadyForPlayback = async () => {};
-  starter.ensureInitialGroupCleanStart = async () => true;
+  starter.guard = {begin:async def => def, play:async (def,data) => haService(def.entityId,'play_media',data),
+    end:async () => true,owned:haRequest};
   starter.startOwnershipMonitor = () => {};
   starter.startProgressUpdates = () => {};
   starter.waitForTransportStarted = async () => ({ at: 5000, exact: true });

@@ -8,7 +8,7 @@ export function manageReceivers(start, log) {
     await item.receiver.stop();
   }
   async function hide(def, reason) {
-    if (def.isGroup || stopped) return;
+    if (stopped) return;
     if (!hidden.has(def.key)) log('info','['+def.name+'] Cast hidden, HA state '+reason);
     hidden.add(def.key);
     clearTimeout(pending.get(def.key));

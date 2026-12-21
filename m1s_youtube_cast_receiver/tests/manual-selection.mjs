@@ -43,14 +43,18 @@ function harness({sleep = async () => {}, haService = async () => {}} = {}) {
   p.targetStillOwnedByYoutube = async () => true;
   p.waitForPendingGroupSenderRestore = async () => {};
   p.captureSessionSenderForStart = () => {};
-  p.ensureIndividualReadyForPlayback = async () => {};
-  p.ensureInitialGroupCleanStart = async () => true;
+  p.guard = {
+    begin:async def => def,
+    play:async (def,data) => {
+      haCalls.push([def.entityId,'play_media',data]);
+      return haService(def.entityId,'play_media',data);
+    },
+    end:async () => true
+  };
   p.startOwnershipMonitor = () => {};
   p.startProgressUpdates = () => {};
   p.scheduleHomeAssistantMetadata = () => {};
   p.enrichMetadata = async () => {};
-  p.waitUntilTargetStopped = async () => true;
-  p.restoreIndividualGroupAfterStop = async () => {};
   const states = [];
   p.on('state', event => states.push({status: event.current.status, id: event.current.queue.current?.id}));
   return {p, titles, logs, haCalls, sessions, Session, states};
@@ -149,8 +153,7 @@ for (const completion of ['old-last', 'old-first', 'old-rejected']) {
   assert.ok(!states.slice(stopped + 1).some(state => state.status === S.PLAYING));
 }
 
-// A late response from an abandoned initial HA start closes only its old
-// local session. It cannot close B or publish an obsolete failure for B.
+// B waits for the in-flight HA play and uses the same transport once confirmed.
 {
   const haReply = deferred(); let starts = 0;
   const h = harness({haService: async (_entity, action) => {
@@ -159,12 +162,14 @@ for (const completion of ['old-last', 'old-first', 'old-rejected']) {
   const {p, sessions, states} = h;
   p.waitForTransportStarted = async () => ({exact: true, at: Date.now()});
   const old = p.play({id: A, title: 'Initial A'}, 0); await until(() => starts === 1);
-  assert.equal(await p.play({id: B, title: 'Initial B'}, 0), true);
-  assert.equal(sessions.length, 2);
+  const current = p.play({id: B, title: 'Initial B'}, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts,1);
   haReply.resolve(); assert.equal(await old, false);
-  assert.equal(sessions[0].stops, 1);
-  assert.equal(sessions[1].active, true); assert.equal(sessions[1].stops, 0);
-  assert.equal(p.continuousSession, sessions[1]); assert.equal(p.status, S.PLAYING);
+  assert.equal(await current,true);
+  assert.equal(sessions.length,1);
+  assert.equal(sessions[0].active,true); assert.equal(sessions[0].stops,0);
+  assert.equal(p.continuousSession,sessions[0]); assert.equal(p.status,S.PLAYING);
   assert.ok(!states.some(state => state.status === S.STOPPED));
 }
 

@@ -181,8 +181,7 @@ try {
   const starting = player();
   starting.captureSessionSenderForStart = () => {};
   starting.waitForPendingGroupSenderRestore = async () => {};
-  starting.ensureIndividualReadyForPlayback = async () => {};
-  starting.ensureInitialGroupCleanStart = async () => true;
+  starting.guard = {begin:async () => ({}),play:async () => {},end:async () => true};
   starting.startOwnershipMonitor = () => {};
   starting.doPlay = (video, position) => starting.startContinuousSession({ id: video.id, position, generation: 0 });
   const startStates = [];

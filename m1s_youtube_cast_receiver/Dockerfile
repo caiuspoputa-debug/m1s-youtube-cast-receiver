@@ -28,7 +28,7 @@ COPY patch-protocol-ack.mjs /app/
 COPY patch-discovery-identity.mjs /app/
 COPY patch-secret.mjs patch-startup.mjs patch-queue-sync.mjs /app/
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
-COPY receiver-startup.mjs availability.mjs /app/
+COPY receiver-startup.mjs availability.mjs hub-catalog.mjs membership.mjs association-notices.mjs settings.html /app/
 COPY index.mjs /app/index.mjs
 COPY queue-handler.mjs /app/queue-handler.mjs
 COPY friendly-names.mjs /app/friendly-names.mjs
