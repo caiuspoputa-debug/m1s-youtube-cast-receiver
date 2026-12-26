@@ -1,3 +1,15 @@
+1.0.48 — Local validation
+
+Base 1.0.47, commit 174bbb5e42b7d6b1c5f07ad5890d8a35187e2705. Node 24.16.0 and yt-cast-receiver 2.1.0.
+Clean npm ci, 36 npm test scripts, node --check on changed modules and bash -n run.sh passed.
+Simulated HA with six M1S audio members. Reproduced the 1.0.47 busy-group rejection before patching.
+Covered radio, YT, YTM and external source changes, pending restart, rebuffering, same-URL replacement,
+changes during metadata preparation and HA acknowledgement, priority sound, exclusion and restoration,
+stale Stop, volume and seek. Busy individual players remain protected.
+Separately exercised 0.37.49 async_play_media and async_start with mocked HA and transport,
+including two overlapping source requests. Only the newer request restarted the simulated transport.
+No live HA deployment, hardware playback test, Docker build or remote publication.
+
 1.0.47 — Local validation
 
 Base 1.0.46, upstream 112a01722c84c925e3d40376e2c4b989d0d70697.

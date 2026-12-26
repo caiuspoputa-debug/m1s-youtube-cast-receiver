@@ -135,8 +135,8 @@ for (const mode of ['stop','partial','manual','group-disabled','busy','restart',
   });
   assert.equal(await f.def(0),undefined);
   await assert.rejects(f.guard.begin(old,noop));
-  if (mode==='busy') { f.group.state='playing';f.a.media_content_id='other'; }
-  if (mode==='group-disabled' || mode==='busy') {
+  if (mode==='busy') { f.group.state='playing';f.a.media_content_id='other';f.a.resume_after_restart=true; }
+  if (mode==='group-disabled') {
     await assert.rejects(f.guard.begin(group,noop));assert.deepEqual(f.actions(),[]);continue;
   }
   if (mode==='partial') {
@@ -147,6 +147,7 @@ for (const mode of ['stop','partial','manual','group-disabled','busy','restart',
   }
   const p=await f.start('group');
   assert.deepEqual(f.actions(),['turn_off','turn_off','play_media']);
+  if (mode==='busy') assert.equal(f.a.media_content_id,p.url);
   assert.equal(f.a.selected_hubs.length,3);
   assert.equal(f.guard.forbidden(f.a),false);
   if (mode==='manual') {
@@ -162,5 +163,62 @@ for (const mode of ['stop','partial','manual','group-disabled','busy','restart',
   assert.equal(f.calls[3][0],'media_stop');
   assert.equal(f.calls[3][1],f.cfg.targetEntity);
   assert.equal(f.calls.length,['manual','new-source'].includes(mode)?5:6);
+}
+// A group Play replaces the previous source with one service call. A pending
+// resume belongs to that old intent, not to an individual player.
+for (const state of ['playing','paused','buffering','idle']) {
+  const f=fixture();
+  f.group.state=state;
+  f.a.resume_after_restart=true;
+  f.a.source_rebuffering=state==='buffering';
+  f.a.media_content_id='radio';
+  const p=await f.begin('group');
+  if (state==='buffering') {f.a.source_rebuffering=false;f.group.state='playing';}
+  await f.play(p);
+  assert.deepEqual(f.actions(),['play_media']);
+  assert.equal(f.calls[0][1],f.cfg.targetEntity);
+  assert.equal(await f.guard.owned(p),true);
+  f.a.media_intent_generation++;
+  f.a.media_content_id='other';
+  assert.equal(await f.guard.owned(p),false);
+  assert.equal(await f.guard.end(p),false);
+  assert.deepEqual(f.actions(),['play_media']);
+}
+for(const mode of ['new-url','new-intent','new-stop','priority','refusal','cancel']) {
+  const f=fixture();
+  f.group.state='playing';
+  f.a.media_content_id='radio';
+  const p=await f.begin('group');
+  if(mode==='new-url') f.a.media_content_id='other';
+  if(mode==='new-intent') f.a.media_intent_generation++;
+  if(mode==='new-stop') {f.group.state='idle';f.a.media_intent_generation++;}
+  if(mode==='priority') f.a.priority_sound_hubs=[...f.a.selected_hubs];
+  if(mode==='refusal') f.hook=async()=>{throw Error('HA refused');};
+  await assert.rejects(f.play(p,()=>{if(mode==='cancel') throw Error('cancel');}));
+  await f.guard.end(p);
+  assert.deepEqual(f.actions(),mode==='refusal'?['play_media']:[]);
+  assert.equal(f.a.media_content_id,mode==='new-url'?'other':'radio');
+}
+{
+  const f=fixture(),p=await f.begin('group');
+  // Another source arrived after our POST but before HA's acknowledgement.
+  f.hook=async action=>{
+    if(action!=='play_media') return;
+    f.group.state='playing';
+    f.a.media_intent_generation+=2;
+    f.a.media_content_id='new-radio';
+    return [];
+  };
+  await assert.rejects(f.play(p),/Altă sursă/);
+  assert.equal(await f.guard.end(p),false);
+  assert.deepEqual(f.actions(),['play_media']);
+  assert.equal(f.a.media_content_id,'new-radio');
+}
+for(const state of ['playing','paused','buffering','idle']) {
+  const f=fixture(),h=f.hubs[0];
+  h.player.state=state;
+  h.player.attributes.resume_after_reconnect=state==='idle';
+  await assert.rejects(f.begin(0),/Player ocupat/);
+  assert.deepEqual(f.actions(),[]);
 }
 console.log('PASS: membership, 3 cycles, switches, delay and timeout, cancellation, failure, external source, priority, restart, group exclusions and independent restoration');

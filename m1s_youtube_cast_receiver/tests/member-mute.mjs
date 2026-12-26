@@ -63,6 +63,7 @@ assert.deepEqual(player.volume, { level: 8, muted: false });
 
 function newStarter({ music = true, group = false } = {}) {
   const starter = new M1SPlayer({ name: 'Test', entityId: 'media_player.test', isGroup: group });
+  if (group) starter.readTargetPlaybackState = async () => ({mediaId:'',attributes:{media_intent_generation:9}});
   starter.musicSenderActive = music;
   starter.prepareVideo = async (video, position) => ({ id: video.id, position, generation: ++starter.playGeneration });
   starter.waitForPendingGroupSenderRestore = async () => {};

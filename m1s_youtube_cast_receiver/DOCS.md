@@ -1,3 +1,11 @@
+## 1.0.48 — Schimbarea sursei pe MP Group
+
+Când grupul redă radio sau altă sursă, selectează MP Group și pornește piesa din YouTube sau YouTube Music. Grupul primește direct comanda de redare. Nu trebuie să oprești radioul în prealabil sau să modifici configurația.
+
+Dacă alegi apoi o altă sursă în Home Assistant, grupul o preia. Add-on-ul verifică sursa și numărul ultimei comenzi HA înainte de a porni fluxul. O comandă mai nouă de redare sau oprire anulează cererea aflată în pregătire. Sesiunea Cast veche nu trebuie să oprească sursa nouă.
+
+Regulile playerelor individuale, excluderea huburilor debifate și protecția pentru sunete prioritare se păstrează. Aplicațiile externe pot avea propriile reguli înainte de a trimite redarea către HA.
+
 ## 1.0.47 — Asocieri pe hub și notificări în Home Assistant
 
 În **Nume Cast M1S** vezi grupul și huburile audio cunoscute de MP Group, inclusiv cele care nu pot fi publicate în Cast. Prefixul MP rămâne fix. Coordonatorul Zigbee dedicat nu este player audio.

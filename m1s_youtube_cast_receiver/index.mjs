@@ -1141,7 +1141,13 @@ class M1SPlayer extends Player {
             await this.stop();
             return;
           }
-          if (snapshot.mediaId && snapshot.mediaId !== this.continuousSession?.url) {
+          const groupChanged = this.definition.isGroup && this.plan &&
+            Number.isInteger(snapshot.attributes.media_intent_generation) &&
+            snapshot.attributes.media_intent_generation !== this.plan.generation + 1;
+          if (groupChanged || (snapshot.mediaId && snapshot.mediaId !== this.continuousSession?.url)) {
+            // An explicit group selection checks the old intent itself. Do
+            // not let the 500 ms monitor cancel a newer user request.
+            if (this.definition.isGroup && this.selecting) { await sleep(500); continue; }
             await this.relinquishToExternalSource('HA source changed away from continuous YT/YTM session');
             return;
           }
@@ -1301,7 +1307,7 @@ class M1SPlayer extends Player {
     const diagnosticHaAt = Date.now();
     const open = async () => {
       const current = () => this.assertCurrentPlay(prepared,session);
-      const plan = await this.guard.begin(this.definition,current);
+      const plan = await this.guard.begin(this.definition,current,prepared.groupRequest);
       this.plan = plan;
       try {
         current();
@@ -1499,13 +1505,42 @@ class M1SPlayer extends Player {
     return super.stop(AID);
   }
 
+  async prepareGroupPlay(video, position) {
+    // Capture HA's intent concurrently with title resolution. Never claim a
+    // radio source selected AFTER this Play while metadata was loading.
+    const [snapshot,prepared] = await Promise.all([
+      this.readTargetPlaybackState(), this.prepareVideo(video,position)
+    ]);
+    this.assertCurrentPlay(prepared);
+    const generation = snapshot.attributes.media_intent_generation;
+    if (!Number.isInteger(generation)) throw Error('MP Group nu a confirmat comanda curentă');
+    prepared.groupRequest = {generation,mediaId:snapshot.mediaId};
+
+    // A previous Cast stream may still be attached locally for one monitor
+    // period after HA switched to radio. Retire only that local stream.
+    const old = this.plan, session = this.continuousSession;
+    if (old && session?.active && this.ownsTarget && generation > old.generation + 1) {
+      this.stopOwnershipMonitor();
+      this.stopProgressUpdates();
+      this.ownsTarget = false;
+      this.plan = null;
+      this.continuousSession = null;
+      try { await this.guard.end(old,true); }
+      finally { await session.stop(); }
+      this.assertCurrentPlay(prepared);
+    }
+    return prepared;
+  }
+
   async doPlay(video, position) {
     const diagnosticPlayAt = Date.now();
     log('info', `[TIMING][PLAY] [${this.definition.name}] video=${video?.id} position=${position}s received_by_player_at=${diagnosticPlayAt}`);
     this.sessionRelinquished = false;
     let prepared;
     try {
-      prepared = await this.prepareVideo(video, position);
+      prepared = this.definition.isGroup
+        ? await this.prepareGroupPlay(video, position)
+        : await this.prepareVideo(video, position);
       log('info', `[TIMING][PLAY] [${this.definition.name}] video=${video?.id} metadata_prepare_ms=${Date.now() - diagnosticPlayAt}`);
     } catch (error) {
       if (error?.code === 'M1S_SOURCE_CANCELLED') throw error;

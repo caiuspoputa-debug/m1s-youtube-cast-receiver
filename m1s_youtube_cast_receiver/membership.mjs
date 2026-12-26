@@ -9,6 +9,11 @@ const idle = s => s?.state === 'idle' && !s.attributes.resume_after_reconnect &&
   !s.attributes.resume_after_restart && !s.attributes.source_rebuffering;
 const signature = s => createHash('sha256').update(JSON.stringify([s.state, intent(s), media(s),
   s.attributes.resume_after_reconnect, s.attributes.resume_after_restart, s.attributes.source_rebuffering])).digest('hex');
+// Buffering and automatic recovery can change during preparation without
+// changing the source. A newer Play (even for the same URL) or Stop cannot.
+const groupReady = s => ['idle','playing','paused','buffering'].includes(s.state)
+  && Number.isInteger(s.attributes.media_intent_generation);
+const groupSource = s => createHash('sha256').update(JSON.stringify([intent(s),media(s)])).digest('hex');
 const currentTarget = (model,p) => p.def.isGroup ? model.group : model.hubs.get(p.def.entry)?.player;
 const separate = (m,h) => !h.row.selected && !h.member.ready_for_fanout &&
   !m.group.attributes.active_hubs.includes(h.tag) && !m.group.attributes.ready_hubs.includes(h.tag);
@@ -33,7 +38,9 @@ function verifyTarget(m,def) {
 
 function verifyStart(m,p) {
   verifyTarget(m,p.def);
-  requireState(signature(m.group) === p.groupBefore && signature(currentTarget(m,p)) === p.before,
+  requireState(p.def.isGroup
+    ? groupReady(m.group) && groupSource(m.group) === p.groupSource
+    : signature(m.group) === p.groupBefore && signature(currentTarget(m,p)) === p.before,
     'Sursa sau starea s-a schimbat în timpul pornirii');
   for (const binding of p.bindings) {
     const h = verifiedHub(m,binding);
@@ -113,7 +120,7 @@ export function createMembership({catalog,cfg,service,log=()=>{},file='/data/cas
     return p.bindings.every(b => excluded(m,verifiedHub(m,b)));
   }
 
-  async function begin(def,current) {
+  async function begin(def,current,requestedGroup) {
     const p = {id:randomUUID(),def,bindings:[],phase:'preparing'};
     live.add(p.id);
     try {
@@ -121,7 +128,14 @@ export function createMembership({catalog,cfg,service,log=()=>{},file='/data/cas
       current();
       verifyTarget(m,def);
       const target = currentTarget(m,p);
-      requireState(idle(target),'Player ocupat de altă sursă sau în curs de reluare');
+      if (def.isGroup) {
+        requireState(groupReady(target),'Grup indisponibil pentru redare');
+        requireState(!requestedGroup || (requestedGroup.generation === intent(target)
+          && requestedGroup.mediaId === media(target)), 'O comandă mai nouă a schimbat sursa grupului');
+        p.groupSource = groupSource(target);
+      } else {
+        requireState(idle(target),'Player ocupat de altă sursă sau în curs de reluare');
+      }
       p.generation = intent(target);
       p.before = signature(target);
       p.groupBefore = signature(m.group);
@@ -170,6 +184,11 @@ export function createMembership({catalog,cfg,service,log=()=>{},file='/data/cas
     p.phase = 'sent';
     if (records.has(p.id)) persist(p);
     try {
+      // MP Group serializes play_media and supersedes the older intent.
+      // Pre-stopping here would discard the old source on a rejected Play.
+      if (p.def.isGroup && !idle(m.group)) {
+        log('info','[' + p.def.name + '] Group source replacement requested. Previous intent=' + p.generation);
+      }
       await service('media_player','play_media',{...data,entity_id:p.def.entityId});
     } catch (error) {
       // A transport timeout does not prove that HA rejected the command.

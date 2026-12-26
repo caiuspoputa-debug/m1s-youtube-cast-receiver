@@ -1,3 +1,10 @@
+## 1.0.48 — Ultima comandă de redare pe MP Group
+
+- YouTube și YouTube Music pot prelua grupul de la radio sau altă sursă, inclusiv în timpul refacerii bufferului.
+- Schimbarea folosește o singură comandă `play_media` către grup. Integrarea M1S gestionează oprirea fluxului anterior.
+- În timpul pregătirii, add-on-ul reverifică identificatorul media și `media_intent_generation`. Dacă sursa a fost schimbată între timp, cererea veche se retrage.
+- Testele acoperă trecerea între YouTube, YTM și surse externe, intervențiile din HA și protecțiile existente pe individuale.
+
 ## 1.0.47 — Configurare pe hub și notificări HA
 
 - Detectare după înregistrarea M1S și diagnosticul grupului. Funcționează și cu ID-uri complet redenumite.
